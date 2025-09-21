@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import SearchDonors from "@/components/SearchDonors";
@@ -10,10 +10,117 @@ import { useAuth } from "@/context/AuthContext";
 import { UserProfile } from "@/context/AuthContext";
 import { toast } from "sonner";
 import Map3D from "@/components/Map3D";
+import { ref, query, orderByChild, equalTo, onValue } from "firebase/database";
+import { collection, query as firestoreQuery, where, limit, getDocs } from "firebase/firestore";
+import { rtdb, db } from "@/lib/firebase";
+import { useNavigate } from "react-router-dom";
+
+interface Request {
+  id: string;
+  patientName: string;
+  bloodGroup: string;
+  city: string;
+  status: string;
+  date?: string;
+  urgencyLevel: string;
+  hospitalName?: string;
+  phone?: string;
+  requesterName?: string;
+  additionalNotes?: string;
+  requiredDate?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
 
 export default function Index() {
   const { user, profile } = useAuth();
+  const navigate = useNavigate();
   const [chatWith, setChatWith] = useState<UserProfile | null>(null);
+  const [urgentRequests, setUrgentRequests] = useState<Request[]>([]);
+  const [featuredDonors, setFeaturedDonors] = useState<UserProfile[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Fetch urgent requests from RTDB
+  useEffect(() => {
+    const requestsRef = ref(rtdb, "bloodRequests");
+    const urgentQuery = query(
+      requestsRef,
+      orderByChild("urgencyLevel"),
+      equalTo("critical")
+    );
+
+    const unsubscribe = onValue(urgentQuery, (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.val();
+        const parsed = Object.entries(data).map(([id, value]: any) => ({
+          id,
+          patientName: value.patientName ?? "Unknown",
+          bloodGroup: value.bloodGroup ?? "-",
+          city: value.city ?? "N/A",
+          status: value.status ?? "active",
+          urgencyLevel: value.urgencyLevel ?? "normal",
+          hospitalName: value.hospitalName ?? "",
+          phone: value.phone ?? "",
+          requesterName: value.requesterName ?? "",
+          additionalNotes: value.additionalNotes ?? "",
+          requiredDate: value.requiredDate ?? "",
+          createdAt: value.createdAt ?? Date.now(),
+        }));
+        setUrgentRequests(parsed);
+      } else {
+        setUrgentRequests([]);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Fetch featured donors from Firestore
+  useEffect(() => {
+    const fetchFeaturedDonors = async () => {
+      try {
+        setLoading(true);
+        
+        // Query Firestore for donors
+        const usersRef = collection(db, "users");
+        const donorsQuery = firestoreQuery(
+          usersRef,
+          where("role", "==", "donor"),
+          limit(3)
+        );
+        
+        const snapshot = await getDocs(donorsQuery);
+        const donors: UserProfile[] = [];
+        
+        snapshot.forEach((doc) => {
+          const data = doc.data();
+          donors.push({
+            uid: doc.id,
+            name: data.name || "Unknown Donor",
+            role: "donor",
+            bloodGroup: data.bloodGroup || undefined,
+            city: data.city || undefined,
+            phone: data.phone || undefined,
+            available: data.available !== false, // Default to true if not specified
+            lastDonatedAt: data.lastDonatedAt || undefined,
+            createdAt: data.createdAt || Date.now(),
+            updatedAt: data.updatedAt || Date.now(),
+          } as UserProfile);
+        });
+        
+        setFeaturedDonors(donors);
+      } catch (error) {
+        console.error("Error fetching donors:", error);
+        toast.error("Failed to load featured donors");
+        // Fallback to mock data for development
+        setFeaturedDonors(mockUsers.filter(u => u.role === "donor").slice(0, 3));
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchFeaturedDonors();
+  }, []);
 
   return (
     <div>
@@ -24,7 +131,7 @@ export default function Index() {
         <div className="absolute top-32 right-20 w-16 h-16 bg-red-200/40 rounded-full animate-bounce delay-300"></div>
         <div className="absolute bottom-20 left-1/4 w-12 h-12 bg-pink-200/35 rounded-full animate-pulse delay-700"></div>
         <div className="absolute top-1/2 right-10 w-24 h-24 bg-rose-300/25 rounded-full animate-bounce delay-1000"></div>
-        
+
         <div className="container py-12 md:py-20 grid md:grid-cols-2 gap-12 items-center relative z-10">
           <div className="space-y-6">
             <div className="animate-fade-in">
@@ -37,21 +144,21 @@ export default function Index() {
                 <span className="text-gray-900">Save Lives</span>
               </h1>
             </div>
-            
+
             <p className="mt-6 text-lg text-gray-600 max-w-prose animate-fade-in delay-300">
               Connect with verified blood donors in your area through our secure platform. Real-time chat, 3D mapping, and instant notifications.
             </p>
-            
+
             <div className="mt-8 flex flex-wrap items-center gap-4 animate-fade-in delay-500">
-              <Button 
-                size="lg" 
-                className="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 shadow-lg transition-all duration-300 transform hover:scale-105" 
+              <Button
+                size="lg"
+                className="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 shadow-lg transition-all duration-300 transform hover:scale-105"
                 onClick={() => document.getElementById("search")?.scrollIntoView({ behavior: "smooth" })}
               >
                 🔍 Find Donors Now
               </Button>
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 size="lg"
                 className="border-2 border-rose-200 hover:border-rose-300 bg-white/80 backdrop-blur-sm transition-all duration-300 transform hover:scale-105"
                 onClick={() => toast("This is a test notification")}
@@ -76,13 +183,13 @@ export default function Index() {
               </div>
             </div>
           </div>
-          
+
           <div className="relative animate-fade-in delay-300">
             {/* Floating Cards Animation */}
             <div className="relative">
               <div className="absolute -top-4 -left-4 w-72 h-48 bg-gradient-to-br from-rose-100 to-red-100 rounded-2xl transform rotate-6 animate-float"></div>
               <div className="absolute -bottom-4 -right-4 w-72 h-48 bg-gradient-to-br from-pink-100 to-rose-100 rounded-2xl transform -rotate-6 animate-float delay-500"></div>
-              
+
               <div className="relative bg-white rounded-2xl border shadow-xl p-8 backdrop-blur-sm">
                 <div className="space-y-6">
                   <div className="flex items-center space-x-4 p-4 bg-rose-50 rounded-lg transform hover:scale-105 transition-transform duration-300">
@@ -94,7 +201,7 @@ export default function Index() {
                       <div className="text-sm text-gray-500">2 donors nearby</div>
                     </div>
                   </div>
-                  
+
                   <div className="flex items-center space-x-4 p-4 bg-green-50 rounded-lg transform hover:scale-105 transition-transform duration-300">
                     <div className="w-12 h-12 bg-green-500 rounded-full flex items-center justify-center">
                       <span className="text-white">✓</span>
@@ -104,7 +211,7 @@ export default function Index() {
                       <div className="text-sm text-gray-500">Donor contacted</div>
                     </div>
                   </div>
-                  
+
                   <div className="flex items-center space-x-4 p-4 bg-blue-50 rounded-lg transform hover:scale-105 transition-transform duration-300">
                     <div className="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center">
                       <span className="text-white">💬</span>
@@ -120,7 +227,9 @@ export default function Index() {
           </div>
         </div>
       </section>
-      <Map3D donors={mockUsers.filter(u=>u.role==="donor")} />
+      
+      {/* Use featured donors for map */}
+      <Map3D donors={featuredDonors} />
 
       <section className="py-12 bg-white border-b">
         <div className="container">
@@ -166,7 +275,7 @@ export default function Index() {
 
         {profile?.role === "admin" && (
           <section className="grid md:grid-cols-3 gap-6" aria-label="Quick stats">
-            {[{t:"Total Users",v:mockUsers.length,icon:"👥"},{t:"Total Requests",v:mockRequests.length,icon:"📋"},{t:"Compatible Donors",v:mockUsers.filter(u=>u.role==="donor").length,icon:"🩸"}].map((s,i)=> (
+            {[{ t: "Total Users", v: mockUsers.length, icon: "👥" }, { t: "Total Requests", v: mockRequests.length, icon: "📋" }, { t: "Compatible Donors", v: featuredDonors.length, icon: "🩸" }].map((s, i) => (
               <div key={i} className="rounded-2xl border p-8 bg-gradient-to-br from-white to-rose-50 text-center shadow-lg hover:shadow-xl transition-shadow duration-300 transform hover:scale-105">
                 <div className="text-4xl mb-2">{s.icon}</div>
                 <div className="text-4xl font-extrabold text-rose-600">{s.v}</div>
@@ -184,13 +293,13 @@ export default function Index() {
               Our platform combines cutting-edge technology with human compassion to create the most effective blood donation network.
             </p>
           </div>
-          
+
           <div className="grid md:grid-cols-3 gap-8">
             {[
-              {t:"🔒 Verified Profiles",d:"All donors undergo thorough verification with medical history validation and identity confirmation.",icon:"🛡️"},
-              {t:"⚡ Instant Messaging",d:"Real-time chat with push notifications ensures immediate coordination during emergencies.",icon:"💬"},
-              {t:"🗺️ Smart Location",d:"3D mapping and GPS tracking help you find the nearest compatible donors within minutes.",icon:"📍"}
-            ].map((f,i)=> (
+              { t: "🔒 Verified Profiles", d: "All donors undergo thorough verification with medical history validation and identity confirmation.", icon: "🛡️" },
+              { t: "⚡ Instant Messaging", d: "Real-time chat with push notifications ensures immediate coordination during emergencies.", icon: "💬" },
+              { t: "🗺️ Smart Location", d: "3D mapping and GPS tracking help you find the nearest compatible donors within minutes.", icon: "📍" }
+            ].map((f, i) => (
               <div key={i} className="group rounded-2xl border p-8 bg-white hover:bg-gradient-to-br hover:from-white hover:to-rose-50 transition-all duration-300 transform hover:scale-105 hover:shadow-xl">
                 <div className="text-4xl mb-4 group-hover:animate-bounce">{f.icon}</div>
                 <h3 className="font-bold text-xl mb-3 text-gray-900">{f.t}</h3>
@@ -200,6 +309,77 @@ export default function Index() {
           </div>
         </section>
 
+        {/* Urgent Requests Section */}
+        {urgentRequests.length > 0 && (
+          <section className="space-y-6" aria-label="Urgent requests">
+            <div className="text-center space-y-4">
+              <h3 className="text-2xl md:text-3xl font-bold text-red-600">🚨 Urgent Requests</h3>
+              <p className="text-gray-600">These patients need immediate help. Can you save a life today?</p>
+            </div>
+            <div className="grid md:grid-cols-3 gap-6">
+              {urgentRequests.slice(0, 3).map((r) => (
+                <div
+                  key={r.id}
+                  className="rounded-2xl border p-6 bg-gradient-to-br from-white to-red-50 hover:shadow-lg transition-all duration-300 transform hover:scale-105"
+                >
+                  {/* Patient & urgency */}
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="font-bold text-lg">{r.patientName}</div>
+                    <Badge
+                      variant={r.urgencyLevel === "high" ? "destructive" : "secondary"}
+                      className="animate-pulse"
+                    >
+                      {r.urgencyLevel}
+                    </Badge>
+                  </div>
+
+                  {/* Blood info */}
+                  <div className="space-y-2 text-sm text-gray-600 mb-3">
+                    <div className="flex items-center space-x-2">
+                      <span className="font-semibold text-red-600 text-lg">{r.bloodGroup}</span>
+                      <span>•</span>
+                      <span>{r.city}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Needed by: {r.requiredDate}
+                    </div>
+                  </div>
+
+                  {/* Hospital & notes */}
+                  <div className="text-sm text-gray-700 mb-3">
+                    <p><span className="font-semibold">Hospital:</span> {r.hospitalName}</p>
+                    {r.additionalNotes && (
+                      <p><span className="font-semibold">Notes:</span> {r.additionalNotes}</p>
+                    )}
+                  </div>
+
+                  {/* Requester */}
+                  <div className="text-sm mb-3">
+                    <p className="font-semibold">Requester: {r.requesterName}</p>
+                    <p className="text-gray-500 text-xs">Phone: {r.phone}</p>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex space-x-3">
+                    <a
+                      href={`tel:${r.phone}`}
+                      className="flex-1 text-center rounded-xl bg-red-500 text-white py-2 hover:bg-red-600 transition"
+                    >
+                      Call
+                    </a>
+                    <button
+                      onClick={() => alert(`Open chat with ${r.requesterName}`)}
+                      className="flex-1 text-center rounded-xl bg-gray-200 text-gray-700 py-2 hover:bg-gray-300 transition"
+                    >
+                      Chat
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Testimonials Section */}
         <section className="py-16 bg-gradient-to-br from-rose-50 to-red-50 rounded-3xl" aria-label="Testimonials">
           <div className="text-center space-y-4 mb-12">
@@ -208,7 +388,7 @@ export default function Index() {
               Real stories from people whose lives were saved through our platform.
             </p>
           </div>
-          
+
           <div className="grid md:grid-cols-2 gap-8 px-8">
             <div className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
               <div className="flex items-center space-x-4 mb-4">
@@ -227,7 +407,7 @@ export default function Index() {
                 ⭐⭐⭐⭐⭐
               </div>
             </div>
-            
+
             <div className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
               <div className="flex items-center space-x-4 mb-4">
                 <div className="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center">
@@ -248,17 +428,56 @@ export default function Index() {
           </div>
         </section>
 
+        {/* Featured Donors Section */}
         <section className="space-y-6" aria-label="Featured donors">
           <div className="text-center space-y-4">
             <h3 className="text-2xl md:text-3xl font-bold">Meet Our Heroes</h3>
             <p className="text-gray-600">These amazing donors are ready to help save lives in their communities.</p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {mockUsers.filter(u=>u.role==="donor").slice(0,3).map((d)=> (
-              <div key={d.uid} className="transform hover:scale-105 transition-transform duration-300">
-                <DonorCard donor={d as any} onChat={() => setChatWith(d as any)} onViewMap={() => {}} />
-              </div>
-            ))}
+          
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="animate-pulse">
+                  <div className="bg-gray-200 rounded-2xl h-80"></div>
+                </div>
+              ))}
+            </div>
+          ) : featuredDonors.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {featuredDonors.map((d) => (
+                <div key={d.uid} className="transform hover:scale-105 transition-transform duration-300">
+                  <DonorCard 
+                    donor={d} 
+                    onChat={() => {
+                      if (profile?.role !== "recipient") {
+                        return alert("Only recipients can start chats with donors.");
+                      }
+                      setChatWith(d);
+                    }} 
+                    onViewMap={() => {
+                      // Scroll to map section
+                      document.querySelector('section')?.scrollIntoView({ behavior: 'smooth' });
+                    }} 
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-12">
+              <p className="text-gray-500">No featured donors available at the moment.</p>
+            </div>
+          )}
+          
+          {/* View All Donors Button */}
+          <div className="text-center pt-8">
+            <Button 
+              size="lg"
+              onClick={() => navigate("/donors")}
+              className="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold px-8 py-3 rounded-lg transition-all duration-300 transform hover:scale-105"
+            >
+              View All Donors →
+            </Button>
           </div>
         </section>
 
@@ -270,13 +489,13 @@ export default function Index() {
               Our streamlined process connects you with donors in just three easy steps.
             </p>
           </div>
-          
+
           <div className="grid md:grid-cols-3 gap-8 px-8">
             {[
-              {step:"1",title:"Create Profile",desc:"Sign up as donor or recipient with verified medical information",icon:"👤"},
-              {step:"2",title:"Smart Match",desc:"Our AI finds compatible donors based on blood type, location, and availability",icon:"🎯"},
-              {step:"3",title:"Safe Donation",desc:"Meet at certified centers with professional medical supervision",icon:"🏥"}
-            ].map((item,i)=> (
+              { step: "1", title: "Create Profile", desc: "Sign up as donor or recipient with verified medical information", icon: "👤" },
+              { step: "2", title: "Smart Match", desc: "Our AI finds compatible donors based on blood type, location, and availability", icon: "🎯" },
+              { step: "3", title: "Safe Donation", desc: "Meet at certified centers with professional medical supervision", icon: "🏥" }
+            ].map((item, i) => (
               <div key={i} className="text-center group">
                 <div className="relative mb-6">
                   <div className="w-20 h-20 mx-auto bg-white rounded-full border-4 border-blue-200 flex items-center justify-center text-3xl group-hover:border-blue-400 transition-colors duration-300 group-hover:animate-bounce">
@@ -293,35 +512,6 @@ export default function Index() {
           </div>
         </section>
 
-        <section className="space-y-6" aria-label="Recent requests">
-          <div className="text-center space-y-4">
-            <h3 className="text-2xl md:text-3xl font-bold">Urgent Requests</h3>
-            <p className="text-gray-600">These patients need your help right now. Every minute counts.</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {mockRequests.slice(0,3).map((r,i)=> (
-              <div key={r.id} className="rounded-2xl border p-6 bg-gradient-to-br from-white to-red-50 hover:shadow-lg transition-shadow duration-300 transform hover:scale-105">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="font-bold text-lg">{r.patientName}</div>
-                  <Badge variant={r.status === "urgent" ? "destructive" : "secondary"} className="animate-pulse">
-                    {r.status}
-                  </Badge>
-                </div>
-                <div className="space-y-2 text-sm text-gray-600">
-                  <div className="flex items-center space-x-2">
-                    <span className="font-semibold text-red-600 text-lg">{r.bloodGroup}</span>
-                    <span>•</span>
-                    <span>{r.city}</span>
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {new Date(r.date).toLocaleDateString()}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
         {/* Enhanced CTA */}
         <section className="py-16 bg-gradient-to-r from-rose-500 to-red-600 rounded-3xl text-white text-center" aria-label="CTA">
           <div className="space-y-6">
@@ -331,14 +521,13 @@ export default function Index() {
               Join thousands of heroes who are making a difference in their communities. Your donation could be someone's second chance at life.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
-              <Button 
-                size="lg" 
+              <Button
+                size="lg"
                 className="bg-white text-rose-600 hover:bg-rose-50 font-bold transform hover:scale-105 transition-all duration-300"
                 onClick={() => (location.href = "/auth")}
               >
                 🩸 Become a Donor
               </Button>
-            
             </div>
           </div>
         </section>

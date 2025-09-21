@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -7,18 +7,17 @@ import { Textarea } from "@/components/ui/textarea";
 import SearchDonors from "@/components/SearchDonors";
 import { matchDonors } from "@/lib/match";
 import DonorCard from "@/components/DonorCard";
-import { mockRequests } from "@/lib/mock";
 import { BloodGroup, UserProfile } from "@/context/AuthContext";
 import { useAuth } from "@/context/AuthContext";
 import ChatWindow from "@/components/ChatWindow";
 import { pkCities } from "@/lib/pk-cities";
-import { Search, Heart, MapPin, Clock, Shield, AlertCircle, User, Phone, Calendar, FileText } from "lucide-react";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { Search, Heart, MapPin, Clock, Shield, AlertCircle, User, Phone, Calendar, FileText, Hospital } from "lucide-react";
+import { collection, addDoc, serverTimestamp, query, where, orderBy, limit, onSnapshot } from "firebase/firestore";
 import { ref, push, set } from "firebase/database";
 import { db, rtdb } from "@/lib/firebase";
 import { toast } from "sonner";
 
-const bloodGroups: BloodGroup[] = ["A+","A-","B+","B-","AB+","AB-","O+","O-"];
+const bloodGroups: BloodGroup[] = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 interface BloodRequest {
   patientName: string;
@@ -36,6 +35,25 @@ interface BloodRequest {
   status: 'active' | 'fulfilled' | 'expired';
 }
 
+interface FirestoreBloodRequest {
+  id: string;
+  additionalNotes: string;
+  bloodGroup: string;
+  city: string;
+  createdAt: any; // Firestore timestamp
+  hospitalName: string;
+  lat: number;
+  lng: number;
+  patientName: string;
+  phone: string;
+  requesterId: string;
+  requesterName: string;
+  requiredDate: string;
+  status: string;
+  updatedAt: any; // Firestore timestamp
+  urgencyLevel: string;
+}
+
 export default function RequestPage() {
   const [blood, setBlood] = useState<BloodGroup | undefined>();
   const [city, setCity] = useState("");
@@ -43,9 +61,11 @@ export default function RequestPage() {
   const [chatWith, setChatWith] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [saveLoading, setSaveLoading] = useState(false);
+  const [communityRequests, setCommunityRequests] = useState<FirestoreBloodRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
   const { user, profile } = useAuth();
   const [matches, setMatches] = useState<UserProfile[]>([]);
-  
+
   // Form state for blood request
   const [requestForm, setRequestForm] = useState({
     patientName: '',
@@ -57,6 +77,128 @@ export default function RequestPage() {
     lat: '',
     lng: ''
   });
+
+  // Fetch community requests from Firestore
+  useEffect(() => {
+    if (!db) {
+      setRequestsLoading(false);
+      return;
+    }
+
+    // Query for active requests, ordered by urgency and creation date
+    const requestsQuery = query(
+      collection(db, "bloodRequests"),
+      where("status", "==", "active"),
+      orderBy("urgencyLevel", "desc"),
+      orderBy("createdAt", "desc"),
+      limit(6)
+    );
+
+    const unsubscribe = onSnapshot(requestsQuery, (snapshot) => {
+      const fetchedRequests: FirestoreBloodRequest[] = [];
+      
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        fetchedRequests.push({
+          id: doc.id,
+          additionalNotes: data.additionalNotes || "",
+          bloodGroup: data.bloodGroup || "",
+          city: data.city || "",
+          createdAt: data.createdAt,
+          hospitalName: data.hospitalName || "",
+          lat: data.lat || 0,
+          lng: data.lng || 0,
+          patientName: data.patientName || "Unknown",
+          phone: data.phone || "",
+          requesterId: data.requesterId || "",
+          requesterName: data.requesterName || "",
+          requiredDate: data.requiredDate || "",
+          status: data.status || "active",
+          updatedAt: data.updatedAt,
+          urgencyLevel: data.urgencyLevel || "normal",
+        });
+      });
+
+      setCommunityRequests(fetchedRequests);
+      setRequestsLoading(false);
+    }, (error) => {
+      console.error("Error fetching blood requests:", error);
+      setRequestsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Helper functions
+  const getUrgencyColor = (urgency: string) => {
+    switch (urgency) {
+      case 'critical':
+        return 'bg-red-100 text-red-800 border border-red-200';
+      case 'urgent':
+        return 'bg-orange-100 text-orange-800 border border-orange-200';
+      case 'normal':
+        return 'bg-yellow-100 text-yellow-800 border border-yellow-200';
+      default:
+        return 'bg-gray-100 text-gray-800 border border-gray-200';
+    }
+  };
+
+  const formatDate = (timestamp: any) => {
+    if (!timestamp) return "Not specified";
+    
+    try {
+      const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+      return date.toLocaleDateString();
+    } catch (error) {
+      return "Invalid date";
+    }
+  };
+
+  const formatRequiredDate = (dateString: string) => {
+    if (!dateString) return "Not specified";
+    
+    try {
+      const date = new Date(dateString);
+      const today = new Date();
+      const diffTime = date.getTime() - today.getTime();
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      
+      if (diffDays < 0) {
+        return `${Math.abs(diffDays)} days overdue`;
+      } else if (diffDays === 0) {
+        return "Today";
+      } else if (diffDays === 1) {
+        return "Tomorrow";
+      } else {
+        return `In ${diffDays} days`;
+      }
+    } catch (error) {
+      return dateString;
+    }
+  };
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      toast.error("Geolocation is not supported by your browser");
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setRequestForm((prev) => ({
+          ...prev,
+          lat: latitude.toString(),
+          lng: longitude.toString(),
+        }));
+        toast.success("Location detected successfully!");
+      },
+      (err) => {
+        console.error("Geolocation error:", err);
+        toast.error("Unable to fetch location. Please allow location access.");
+      }
+    );
+  };
 
   const handleSearch = async () => {
     setLoading(true);
@@ -75,6 +217,27 @@ export default function RequestPage() {
       return;
     }
 
+    // Validate lat/lng if provided
+    let latValue: number | undefined;
+    let lngValue: number | undefined;
+
+    if (requestForm.lat && requestForm.lng) {
+      latValue = Number(requestForm.lat);
+      lngValue = Number(requestForm.lng);
+
+      if (
+        isNaN(latValue) ||
+        isNaN(lngValue) ||
+        latValue < -90 ||
+        latValue > 90 ||
+        lngValue < -180 ||
+        lngValue > 180
+      ) {
+        toast.error("Invalid coordinates. Please check latitude and longitude values.");
+        return;
+      }
+    }
+
     setSaveLoading(true);
     try {
       const requestData: BloodRequest = {
@@ -86,49 +249,53 @@ export default function RequestPage() {
         requiredDate: requestForm.requiredDate,
         urgencyLevel: requestForm.urgencyLevel,
         additionalNotes: requestForm.additionalNotes,
-        lat: requestForm.lat ? Number(requestForm.lat) : undefined,
-        lng: requestForm.lng ? Number(requestForm.lng) : undefined,
+        lat: latValue,
+        lng: lngValue,
         requesterId: user.uid,
-        requesterName: profile?.name || user.email || 'Anonymous',
-        status: 'active'
+        requesterName: profile?.name || user.email || "Anonymous",
+        status: "active",
       };
-
-      // Save to Firestore
+      
+      // Save in Firestore first
+      let firestoreId: string | null = null;
       if (db) {
-        await addDoc(collection(db, 'bloodRequests'), {
+        const docRef = await addDoc(collection(db, "bloodRequests"), {
           ...requestData,
           createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
+          updatedAt: serverTimestamp(),
         });
+        firestoreId = docRef.id;
       }
 
-      // Save to Realtime Database for real-time updates
+      // Save in Realtime Database for notifications
       if (rtdb) {
-        const requestRef = push(ref(rtdb, 'bloodRequests'));
+        const requestRef = push(ref(rtdb, "bloodRequests"));
         await set(requestRef, {
           ...requestData,
           id: requestRef.key,
+          firestoreId,
           createdAt: Date.now(),
-          updatedAt: Date.now()
+          updatedAt: Date.now(),
         });
       }
 
       toast.success("Blood request saved successfully! Donors in your area will be notified.");
-      
+
       // Reset form
       setRequestForm({
-        patientName: '',
-        phone: '',
-        hospitalName: '',
-        requiredDate: '',
-        urgencyLevel: 'normal',
-        additionalNotes: '',
-        lat: '',
-        lng: ''
+        patientName: "",
+        phone: "",
+        hospitalName: "",
+        requiredDate: "",
+        urgencyLevel: "normal",
+        additionalNotes: "",
+        lat: "",
+        lng: "",
       });
-
+      setBlood(undefined);
+      setCity("");
     } catch (error) {
-      console.error('Error saving request:', error);
+      console.error("Error saving request:", error);
       toast.error("Failed to save request. Please try again.");
     } finally {
       setSaveLoading(false);
@@ -171,12 +338,12 @@ export default function RequestPage() {
                 <User className="h-5 w-5 text-blue-500" />
                 <span>Patient Information</span>
               </h3>
-              
+
               <div className="space-y-2">
                 <Label className="text-sm font-semibold text-gray-700">Patient Name *</Label>
-                <Input 
+                <Input
                   value={requestForm.patientName}
-                  onChange={(e) => setRequestForm({...requestForm, patientName: e.target.value})}
+                  onChange={(e) => setRequestForm({ ...requestForm, patientName: e.target.value })}
                   placeholder="Full name of patient"
                   className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
                 />
@@ -199,9 +366,9 @@ export default function RequestPage() {
 
                 <div className="space-y-2">
                   <Label className="text-sm font-semibold text-gray-700">Urgency Level *</Label>
-                  <Select 
-                    value={requestForm.urgencyLevel} 
-                    onValueChange={(v) => setRequestForm({...requestForm, urgencyLevel: v as any})}
+                  <Select
+                    value={requestForm.urgencyLevel}
+                    onValueChange={(v) => setRequestForm({ ...requestForm, urgencyLevel: v as any })}
                   >
                     <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
                       <SelectValue />
@@ -220,9 +387,9 @@ export default function RequestPage() {
                   <Phone className="h-4 w-4 text-green-500" />
                   <span>Contact Number *</span>
                 </Label>
-                <Input 
+                <Input
                   value={requestForm.phone}
-                  onChange={(e) => setRequestForm({...requestForm, phone: e.target.value})}
+                  onChange={(e) => setRequestForm({ ...requestForm, phone: e.target.value })}
                   placeholder="+92 300 1234567"
                   className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
                 />
@@ -254,9 +421,9 @@ export default function RequestPage() {
 
               <div className="space-y-2">
                 <Label className="text-sm font-semibold text-gray-700">Hospital/Center Name</Label>
-                <Input 
+                <Input
                   value={requestForm.hospitalName}
-                  onChange={(e) => setRequestForm({...requestForm, hospitalName: e.target.value})}
+                  onChange={(e) => setRequestForm({ ...requestForm, hospitalName: e.target.value })}
                   placeholder="e.g. Shaukat Khanum Hospital"
                   className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
                 />
@@ -267,10 +434,10 @@ export default function RequestPage() {
                   <Calendar className="h-4 w-4 text-purple-500" />
                   <span>Required Date</span>
                 </Label>
-                <Input 
+                <Input
                   type="date"
                   value={requestForm.requiredDate}
-                  onChange={(e) => setRequestForm({...requestForm, requiredDate: e.target.value})}
+                  onChange={(e) => setRequestForm({ ...requestForm, requiredDate: e.target.value })}
                   className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
                   min={new Date().toISOString().split('T')[0]}
                 />
@@ -279,21 +446,28 @@ export default function RequestPage() {
               <div className="space-y-2">
                 <Label className="text-sm font-semibold text-gray-700">Coordinates (Optional)</Label>
                 <div className="grid grid-cols-2 gap-3">
-                  <Input 
-                    type="number" 
-                    placeholder="Latitude" 
+                  <Input
+                    type="number"
+                    placeholder="Latitude"
                     value={requestForm.lat}
-                    onChange={(e) => setRequestForm({...requestForm, lat: e.target.value})}
+                    onChange={(e) => setRequestForm({ ...requestForm, lat: e.target.value })}
                     className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
                   />
-                  <Input 
-                    type="number" 
-                    placeholder="Longitude" 
+                  <Input
+                    type="number"
+                    placeholder="Longitude"
                     value={requestForm.lng}
-                    onChange={(e) => setRequestForm({...requestForm, lng: e.target.value})}
+                    onChange={(e) => setRequestForm({ ...requestForm, lng: e.target.value })}
                     className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
                   />
                 </div>
+                <Button
+                  type="button"
+                  onClick={handleUseMyLocation}
+                  className="mt-2 w-full bg-red-500 hover:bg-red-800 text-white rounded-lg"
+                >
+                  Use My Current Location
+                </Button>
                 <p className="text-xs text-gray-500">Helps donors find exact location</p>
               </div>
             </div>
@@ -305,9 +479,9 @@ export default function RequestPage() {
           <h3 className="text-lg font-semibold text-gray-800">Additional Information</h3>
           <div className="space-y-2">
             <Label className="text-sm font-semibold text-gray-700">Special Notes or Medical Requirements</Label>
-            <Textarea 
+            <Textarea
               value={requestForm.additionalNotes}
-              onChange={(e) => setRequestForm({...requestForm, additionalNotes: e.target.value})}
+              onChange={(e) => setRequestForm({ ...requestForm, additionalNotes: e.target.value })}
               placeholder="Any special requirements, medical conditions, or additional information..."
               rows={4}
               className="border-2 border-gray-200 focus:border-red-300 rounded-lg resize-none"
@@ -317,7 +491,7 @@ export default function RequestPage() {
 
         {/* Action Buttons */}
         <div className="mt-8 flex flex-col sm:flex-row gap-4">
-          <Button 
+          <Button
             onClick={saveRequest}
             disabled={saveLoading || !blood || !city || !requestForm.patientName}
             className="flex-1 bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50"
@@ -334,8 +508,8 @@ export default function RequestPage() {
               </div>
             )}
           </Button>
-          
-          <Button 
+
+          <Button
             onClick={handleSearch}
             disabled={loading || (!blood && !city)}
             variant="outline"
@@ -367,10 +541,10 @@ export default function RequestPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {matches.map((d) => (
                 <div key={d.uid} className="transform transition-all duration-300 hover:scale-105">
-                  <DonorCard 
-                    donor={d} 
-                    onChat={() => setChatWith(d)} 
-                    onViewMap={() => {}} 
+                  <DonorCard
+                    donor={d}
+                    onChat={() => setChatWith(d)}
+                    onViewMap={() => { }}
                   />
                 </div>
               ))}
@@ -384,56 +558,116 @@ export default function RequestPage() {
             </div>
           </section>
 
-          <SearchDonors 
-            initialBlood={blood} 
-            initialCity={city} 
-            autoSearch 
+          <SearchDonors
+            initialBlood={blood}
+            initialCity={city}
+            autoSearch
             onOpenChat={(d) => {
               if (profile?.role && profile.role !== "recipient") {
                 return alert("Only recipients can start chats with donors.");
               }
               setChatWith(d);
-            }} 
+            }}
           />
         </div>
       )}
 
-      {/* Recent Requests */}
+      {/* Recent Community Requests - Updated to use Firestore */}
       <section className="space-y-6">
         <div className="text-center space-y-4">
           <h2 className="text-2xl font-bold text-gray-900">Recent Community Requests</h2>
           <p className="text-gray-600">Help others in your community by checking these urgent requests</p>
         </div>
-        <div className="grid md:grid-cols-3 gap-6">
-          {mockRequests.map((r) => (
-            <div key={r.id} className="bg-white rounded-2xl border p-6 hover:shadow-lg transition-shadow">
-              <div className="flex items-center justify-between mb-3">
-                <div className="font-bold text-lg text-gray-900">{r.patientName}</div>
-                <div className={`px-3 py-1 rounded-full text-xs font-bold ${
-                  r.status === 'urgent' ? 'bg-red-100 text-red-800' :
-                  r.status === 'completed' ? 'bg-green-100 text-green-800' :
-                  'bg-yellow-100 text-yellow-800'
-                }`}>
-                  {r.status}
+        
+        {requestsLoading ? (
+          <div className="grid md:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="animate-pulse">
+                <div className="bg-gray-200 rounded-2xl h-48"></div>
+              </div>
+            ))}
+          </div>
+        ) : communityRequests.length > 0 ? (
+          <div className="grid md:grid-cols-3 gap-6">
+            {communityRequests.map((r) => (
+              <div key={r.id} className="bg-white rounded-2xl border p-6 hover:shadow-lg transition-all duration-300 transform hover:scale-105">
+                {/* Header with patient name and urgency */}
+                <div className="flex items-center justify-between mb-4">
+                  <div className="font-bold text-lg text-gray-900">{r.patientName}</div>
+                  <div className={`px-3 py-1 rounded-full text-xs font-bold ${getUrgencyColor(r.urgencyLevel)}`}>
+                    {r.urgencyLevel.toUpperCase()}
+                  </div>
+                </div>
+
+                {/* Blood group highlight */}
+                <div className="flex items-center justify-center mb-4">
+                  <div className="bg-gradient-to-r from-red-500 to-rose-500 text-white px-4 py-2 rounded-full font-bold text-lg shadow-lg">
+                    {r.bloodGroup}
+                  </div>
+                </div>
+
+                {/* Request details */}
+                <div className="space-y-3 text-sm">
+                  <div className="flex items-center space-x-2">
+                    <Hospital className="h-4 w-4 text-blue-500" />
+                    <span className="text-gray-700 font-medium">{r.hospitalName}</span>
+                  </div>
+                  
+                  <div className="flex items-center space-x-2">
+                    <MapPin className="h-4 w-4 text-green-500" />
+                    <span className="text-gray-700">{r.city}</span>
+                  </div>
+                  
+                  <div className="flex items-center space-x-2">
+                    <Clock className="h-4 w-4 text-orange-500" />
+                    <span className="text-gray-600">
+                      Needed: {formatRequiredDate(r.requiredDate)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <Phone className="h-4 w-4 text-purple-500" />
+                    <span className="text-gray-600 text-xs">Contact: {r.requesterName}</span>
+                  </div>
+                </div>
+
+                {/* Additional notes */}
+                {r.additionalNotes && r.additionalNotes !== "none" && (
+                  <div className="mt-4 p-3 bg-gray-50 rounded-lg">
+                    <p className="text-sm text-gray-600">
+                      <span className="font-semibold">Notes: </span>
+                      {r.additionalNotes}
+                    </p>
+                  </div>
+                )}
+
+                {/* Action buttons */}
+                <div className="mt-4 flex space-x-2">
+                  <a
+                    href={`tel:${r.phone}`}
+                    className="flex-1 text-center bg-red-500 hover:bg-red-600 text-white text-xs py-2 px-3 rounded-lg transition-colors"
+                  >
+                    Call Now
+                  </a>
+                  <button
+                    onClick={() => {
+                      // You can implement chat functionality here
+                      alert(`Contact ${r.requesterName} for more details`);
+                    }}
+                    className="flex-1 text-center bg-gray-200 hover:bg-gray-300 text-gray-700 text-xs py-2 px-3 rounded-lg transition-colors"
+                  >
+                    Contact
+                  </button>
                 </div>
               </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center space-x-2">
-                  <Heart className="h-4 w-4 text-red-500" />
-                  <span className="font-semibold text-red-600 text-lg">{r.bloodGroup}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <MapPin className="h-4 w-4 text-blue-500" />
-                  <span className="text-gray-700">{r.city}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Clock className="h-4 w-4 text-orange-500" />
-                  <span className="text-gray-600">{new Date(r.date).toLocaleDateString()}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-12 bg-gray-50 rounded-2xl">
+            <Heart className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+            <p className="text-gray-500">No recent requests found</p>
+          </div>
+        )}
       </section>
 
       {/* Safety Guidelines */}
@@ -472,13 +706,13 @@ export default function RequestPage() {
       </section>
 
       {user && chatWith && (
-        <ChatWindow 
-          meUid={user.uid} 
-          meName={profile?.name} 
-          peerUid={chatWith.uid} 
-          peerName={chatWith.name} 
-          open 
-          onClose={() => setChatWith(null)} 
+        <ChatWindow
+          meUid={user.uid}
+          meName={profile?.name}
+          peerUid={chatWith.uid}
+          peerName={chatWith.name}
+          open
+          onClose={() => setChatWith(null)}
         />
       )}
     </div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import ChatWindow from "@/components/ChatWindow";
 import SearchDonors from "@/components/SearchDonors";
 import { useAuth, UserProfile } from "@/context/AuthContext";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, onSnapshot, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { simulateAvailability } from "@/lib/mock";
 import DonorCard from "@/components/DonorCard";
@@ -13,18 +13,99 @@ import Map3D from "@/components/Map3D";
 export default function DonorsPage() {
   const [chatWith, setChatWith] = useState<UserProfile | null>(null);
   const { user, profile } = useAuth();
-  const [live, setLive] = useState<UserProfile[]>([]);
+  const [liveAvailableDonors, setLiveAvailableDonors] = useState<UserProfile[]>([]);
+  const [allDonors, setAllDonors] = useState<UserProfile[]>([]);
+  const [loading, setLoading] = useState(true);
 
+  // Fetch available donors (for live section)
   useEffect(() => {
     if (db) {
-      const q = query(collection(db, "users"), where("role", "==", "donor"), where("available", "==", true));
-      const unsub = onSnapshot(q, (snap) => {
-        setLive(snap.docs.map((d) => d.data() as UserProfile));
+      // Query for available donors
+      const availableQuery = query(
+        collection(db, "users"), 
+        where("role", "==", "donor"), 
+        where("available", "==", true)
+      );
+      
+      const unsubscribeAvailable = onSnapshot(availableQuery, (snapshot) => {
+        const availableDonors: UserProfile[] = [];
+        snapshot.forEach((doc) => {
+          const data = doc.data();
+          availableDonors.push({
+            uid: doc.id,
+            name: data.name || "Unknown Donor",
+            role: "donor",
+            bloodGroup: data.bloodGroup || undefined,
+            city: data.city || undefined,
+            phone: data.phone || undefined,
+            available: data.available !== false,
+            lastDonatedAt: data.lastDonatedAt || undefined,
+            createdAt: data.createdAt || Date.now(),
+            updatedAt: data.updatedAt || Date.now(),
+          } as UserProfile);
+        });
+        setLiveAvailableDonors(availableDonors);
       });
-      return () => unsub();
+
+      return () => unsubscribeAvailable();
+    } else {
+      // Fallback to mock data simulation
+      const stop = simulateAvailability((users) => 
+        setLiveAvailableDonors(users.filter((u) => u.available))
+      );
+      return () => stop();
     }
-    const stop = simulateAvailability((users) => setLive(users.filter((u) => u.available)));
-    return () => stop();
+  }, []);
+
+  // Fetch all donors (for map and search)
+  useEffect(() => {
+    const fetchAllDonors = async () => {
+      try {
+        setLoading(true);
+        
+        if (db) {
+          // Query for all donors
+          const allDonorsQuery = query(
+            collection(db, "users"), 
+            where("role", "==", "donor")
+          );
+          
+          const snapshot = await getDocs(allDonorsQuery);
+          const donors: UserProfile[] = [];
+          
+          snapshot.forEach((doc) => {
+            const data = doc.data();
+            donors.push({
+              uid: doc.id,
+              name: data.name || "Unknown Donor",
+              role: "donor",
+              bloodGroup: data.bloodGroup || undefined,
+              city: data.city || undefined,
+              phone: data.phone || undefined,
+              available: data.available !== false,
+              lastDonatedAt: data.lastDonatedAt || undefined,
+              lat: data.lat || undefined,
+              lng: data.lng || undefined,
+              createdAt: data.createdAt || Date.now(),
+              updatedAt: data.updatedAt || Date.now(),
+            } as UserProfile);
+          });
+          
+          setAllDonors(donors);
+        } else {
+          // Fallback to mock data
+          setAllDonors(mockUsers.filter(u => u.role === "donor"));
+        }
+      } catch (error) {
+        console.error("Error fetching all donors:", error);
+        // Fallback to mock data on error
+        setAllDonors(mockUsers.filter(u => u.role === "donor"));
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAllDonors();
   }, []);
 
   return (
@@ -41,8 +122,11 @@ export default function DonorsPage() {
           Search verified donors by blood type and location, then coordinate donation details through secure messaging.
         </p>
       </section>
-      <Map3D donors={mockUsers.filter(u=>u.role==="donor")} />
 
+      {/* 3D Map with all donors */}
+      <Map3D donors={allDonors} />
+
+      {/* Available Donors Section */}
       <section className="space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -56,52 +140,92 @@ export default function DonorsPage() {
           </div>
           <div className="flex items-center space-x-2 bg-green-50 px-3 py-1 rounded-full border border-green-200">
             <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-            <span className="text-sm font-semibold text-green-800">{live.length} online</span>
+            <span className="text-sm font-semibold text-green-800">{liveAvailableDonors.length} online</span>
           </div>
         </div>
         
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {live.map((d) => (
-            <div key={d.uid} className="transform transition-all duration-300 hover:scale-105">
-              <DonorCard 
-                donor={d} 
-                onChat={() => {
-                  if (profile?.role && profile.role !== "recipient") {
-                    return alert("Only recipients can start chats from Donors page.");
-                  }
-                  setChatWith(d);
-                }} 
-                onViewMap={() => {}} 
-              />
-            </div>
-          ))}
-          {live.length === 0 && mockUsers.filter(u=>u.role==="donor").slice(0,3).map((d:any)=>(
-            <div key={d.uid} className="transform transition-all duration-300 hover:scale-105">
-              <DonorCard 
-                donor={d} 
-                onChat={() => setChatWith(d)} 
-                onViewMap={() => {}} 
-              />
-            </div>
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="animate-pulse">
+                <div className="bg-gray-200 rounded-2xl h-80"></div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {liveAvailableDonors.length > 0 ? (
+              liveAvailableDonors.map((d) => (
+                <div key={d.uid} className="transform transition-all duration-300 hover:scale-105">
+                  <DonorCard 
+                    donor={d} 
+                    onChat={() => {
+                      if (profile?.role && profile.role !== "recipient") {
+                        return alert("Only recipients can start chats from Donors page.");
+                      }
+                      setChatWith(d);
+                    }} 
+                    onViewMap={() => {
+                      // Scroll to map section
+                      document.querySelector('section')?.scrollIntoView({ behavior: 'smooth' });
+                    }} 
+                  />
+                </div>
+              ))
+            ) : (
+              // Show sample donors from all donors if no available ones
+              allDonors.slice(0, 6).map((d) => (
+                <div key={d.uid} className="transform transition-all duration-300 hover:scale-105 opacity-75">
+                  <DonorCard 
+                    donor={d} 
+                    onChat={() => {
+                      if (profile?.role && profile.role !== "recipient") {
+                        return alert("Only recipients can start chats from Donors page.");
+                      }
+                      setChatWith(d);
+                    }} 
+                    onViewMap={() => {
+                      document.querySelector('section')?.scrollIntoView({ behavior: 'smooth' });
+                    }} 
+                  />
+                </div>
+              ))
+            )}
+          </div>
+        )}
 
-        {live.length === 0 && (
+        {!loading && liveAvailableDonors.length === 0 && allDonors.length === 0 && (
           <div className="bg-gradient-to-r from-yellow-50 to-orange-50 rounded-2xl p-8 text-center border border-yellow-200">
             <Clock className="h-12 w-12 text-yellow-600 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold text-yellow-800 mb-2">No donors online right now</h3>
-            <p className="text-yellow-700">Use the search below to find donors or check back later for live availability.</p>
+            <h3 className="text-lg font-semibold text-yellow-800 mb-2">No donors found</h3>
+            <p className="text-yellow-700">Check back later or use the search below to find donors in your area.</p>
+          </div>
+        )}
+
+        {!loading && liveAvailableDonors.length === 0 && allDonors.length > 0 && (
+          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-8 text-center border border-blue-200">
+            <Users className="h-12 w-12 text-blue-600 mx-auto mb-4" />
+            <h3 className="text-lg font-semibold text-blue-800 mb-2">No donors available right now</h3>
+            <p className="text-blue-700">The donors shown above are currently unavailable. Use the search below to contact them or check back later.</p>
           </div>
         )}
       </section>
 
-      <SearchDonors onOpenChat={(d) => {
-        if (profile?.role && profile.role !== "recipient") {
-          return alert("Only recipients can start chats from Donors page.");
-        }
-        setChatWith(d);
-      }} />
+      {/* Search Donors Section */}
+      <section className="space-y-6">
+        <div className="text-center space-y-4">
+          <h2 className="text-2xl md:text-3xl font-bold">Search All Donors</h2>
+          <p className="text-gray-600">Find donors by blood type, location, and availability</p>
+        </div>
+        <SearchDonors onOpenChat={(d) => {
+          if (profile?.role && profile.role !== "recipient") {
+            return alert("Only recipients can start chats from Donors page.");
+          }
+          setChatWith(d);
+        }} />
+      </section>
        
+      {/* Guidelines Section */}
       <section className="space-y-6">
         <h2 className="text-2xl font-bold text-center text-gray-900">Guidelines for Safe Donation</h2>
         <div className="grid md:grid-cols-3 gap-8">
@@ -135,6 +259,8 @@ export default function DonorsPage() {
           ))}
         </div>
       </section>
+
+      {/* Chat Window */}
       {user && chatWith && (
         <ChatWindow 
           meUid={user.uid} 

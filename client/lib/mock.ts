@@ -13,10 +13,10 @@ export const mockUsers: UserProfile[] = [
 
 export const mockRequests: RequestItem[] = [
   { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "completed" },
-  { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "pending" },
-  { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "cancelled" },
-  { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "urgent" },
-  { id: "r2", recipientId: "u5", patientName: "Ahmad", bloodGroup: "B+", city: "Karachi", date: new Date(Date.now()-86400000*3).toISOString(), status: "fulfilled" },
+  { id: "r2", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "pending" },
+  { id: "r3", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "cancelled" },
+  { id: "r4", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "urgent" },
+  { id: "r5", recipientId: "u5", patientName: "Ahmad", bloodGroup: "B+", city: "Karachi", date: new Date(Date.now()-86400000*3).toISOString(), status: "fulfilled" },
 ];
 
 export const mockDonations: DonationItem[] = [

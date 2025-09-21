@@ -9,7 +9,7 @@ import { upsertProfile, UserRole, BloodGroup } from "@/context/AuthContext";
 import { doc, getDoc } from "firebase/firestore";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Heart, User, Mail, Phone, MapPin, Shield, Lock } from "lucide-react";
+import { Eye, EyeOff, Heart, User, Mail, Phone, MapPin, Shield, Lock, Droplet } from "lucide-react";
 import { pkCities } from "@/lib/pk-cities";
 import { toast } from "sonner";
 
@@ -214,6 +214,39 @@ export default function AuthPage() {
                   </div>
                 </div>
 
+                {/* Contact Info - shown for both donors and recipients */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label className="flex items-center space-x-2 text-sm font-semibold">
+                      <MapPin className="h-4 w-4 text-gray-500" />
+                      <span>City {role === "donor" && <span className="text-red-500">*</span>}</span>
+                    </Label>
+                    <Select value={city} onValueChange={(v) => setCity(v)}>
+                      <SelectTrigger className="border-2 border-gray-200 focus:border-rose-300">
+                        <SelectValue placeholder="Your city" />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-48">
+                        {pkCities.slice(0, 20).map((c) => (
+                          <SelectItem key={c} value={c}>{c}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label className="flex items-center space-x-2 text-sm font-semibold">
+                      <Phone className="h-4 w-4 text-gray-500" />
+                      <span>Phone {role === "donor" && <span className="text-red-500">*</span>}</span>
+                    </Label>
+                    <Input 
+                      value={phone} 
+                      onChange={(e) => setPhone(e.target.value)} 
+                      placeholder="03XX-XXXXXXX"
+                      className="border-2 border-gray-200 focus:border-rose-300"
+                    />
+                  </div>
+                </div>
+
                 {/* Donor-specific fields */}
                 {role === "donor" && (
                   <div className="bg-rose-50 p-4 rounded-xl border-2 border-rose-100 space-y-4">
@@ -221,6 +254,30 @@ export default function AuthPage() {
                       🩸 Donor Information (Required)
                     </div>
                     
+                    {/* Blood Group */}
+                    <div className="space-y-2">
+                      <Label className="flex items-center space-x-2 text-sm font-semibold text-rose-700">
+                        <Droplet className="h-4 w-4 text-red-500" />
+                        <span>Blood Group <span className="text-red-500">*</span></span>
+                      </Label>
+                      <Select value={bloodGroup} onValueChange={(v) => setBloodGroup(v as BloodGroup)}>
+                        <SelectTrigger className="border-2 border-rose-200 focus:border-rose-400">
+                          <SelectValue placeholder="Select your blood group" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="A+">A+</SelectItem>
+                          <SelectItem value="A-">A-</SelectItem>
+                          <SelectItem value="B+">B+</SelectItem>
+                          <SelectItem value="B-">B-</SelectItem>
+                          <SelectItem value="AB+">AB+</SelectItem>
+                          <SelectItem value="AB-">AB-</SelectItem>
+                          <SelectItem value="O+">O+</SelectItem>
+                          <SelectItem value="O-">O-</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    
+                    {/* Location */}
                     <div className="space-y-2">
                       <Label className="text-sm font-semibold text-rose-700">Location (Optional)</Label>
                       <div className="grid grid-cols-2 gap-2">
@@ -242,41 +299,6 @@ export default function AuthPage() {
                       <p className="text-xs text-rose-600">
                         Helps recipients find you on the map (approximate location)
                       </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Basic contact info for recipients */}
-                {role === "recipient" && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label className="flex items-center space-x-2 text-sm font-semibold">
-                        <MapPin className="h-4 w-4 text-gray-500" />
-                        <span>City</span>
-                      </Label>
-                      <Select value={city} onValueChange={(v) => setCity(v)}>
-                        <SelectTrigger className="border-2 border-gray-200 focus:border-rose-300">
-                          <SelectValue placeholder="Your city" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-48">
-                          {pkCities.slice(0, 20).map((c) => (
-                            <SelectItem key={c} value={c}>{c}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    
-                    <div className="space-y-2">
-                      <Label className="flex items-center space-x-2 text-sm font-semibold">
-                        <Phone className="h-4 w-4 text-gray-500" />
-                        <span>Phone</span>
-                      </Label>
-                      <Input 
-                        value={phone} 
-                        onChange={(e) => setPhone(e.target.value)} 
-                        placeholder="03XX-XXXXXXX"
-                        className="border-2 border-gray-200 focus:border-rose-300"
-                      />
                     </div>
                   </div>
                 )}
