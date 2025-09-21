@@ -1,4 +1,4 @@
-// Enhanced Chat.tsx with proper error handling
+// Enhanced Chat.tsx with User Discovery & Role Filtering
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { rtdb, db } from "@/lib/firebase";
@@ -27,10 +27,8 @@ import {
   Heart,
   UserPlus,
   Trash2,
-  RefreshCw,
-  AlertCircle
+  RefreshCw
 } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 interface ChatIndex { 
   chatId: string; 
@@ -60,20 +58,11 @@ export default function ChatPage() {
   const [userSearchQuery, setUserSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'chats' | 'users'>('users');
-  const [dbError, setDbError] = useState<string | null>(null);
 
   const mockPeers = useMemo(() => ([
     { uid: "u1", name: "Ali (A+, Lahore)", role: "donor", bloodType: "A+", location: "Lahore" }, 
     { uid: "u3", name: "Usman (O-, Lahore)", role: "recipient", bloodType: "O-", location: "Lahore" }
   ]), []);
-
-  // Clear errors after 5 seconds
-  useEffect(() => {
-    if (dbError) {
-      const timer = setTimeout(() => setDbError(null), 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [dbError]);
 
   // Load available users on component mount
   useEffect(() => {
@@ -128,11 +117,9 @@ export default function ChatPage() {
             });
           });
           setChats(chatList);
-          setDbError(null); // Clear error if successful
         },
         (error) => {
           console.error("Error listening to chats:", error);
-          setDbError("Database permission error. Please check your Firebase rules.");
           
           // Handle permission errors gracefully
           if (error.code === 'permission-denied') {
@@ -158,7 +145,6 @@ export default function ChatPage() {
       return () => unsubscribe();
     } catch (error) {
       console.error("Error setting up chat listener:", error);
-      setDbError("Failed to load chats. Please check your connection.");
       // Fallback to mock data if query setup fails
       const mockChats: ChatIndex[] = mockPeers
         .filter(peer => profile?.role && peer.role !== profile.role)
@@ -230,10 +216,8 @@ export default function ChatPage() {
       });
       
       setAvailableUsers(users);
-      setDbError(null); // Clear error if successful
     } catch (error) {
       console.error("Error discovering users:", error);
-      setDbError("Failed to load users. Please check your Firebase rules.");
       
       // Fallback to mock users if permission error
       if ((error as any).code === 'permission-denied') {
@@ -287,10 +271,8 @@ export default function ChatPage() {
       // Open the chat
       setPeer({ uid: targetUser.uid, name: targetUser.name });
       setActiveTab('chats'); // Switch to chats tab after starting chat
-      setDbError(null); // Clear error if successful
     } catch (error) {
       console.error("Error starting chat:", error);
-      setDbError("Failed to start chat. Please check your Firebase rules.");
     }
   };
 
@@ -306,10 +288,8 @@ export default function ChatPage() {
       if (peer && chats.find(c => c.chatId === chatId)?.peerUid === peer.uid) {
         setPeer(null);
       }
-      setDbError(null); // Clear error if successful
     } catch (error) {
       console.error("Error deleting chat:", error);
-      setDbError("Failed to delete chat. Please check your Firebase rules.");
     }
   };
 
@@ -351,25 +331,6 @@ export default function ChatPage() {
 
   return (
     <div className="container py-10 space-y-6">
-      {/* Error Alert */}
-      {dbError && (
-        <Alert variant="destructive" className="mb-6">
-          <AlertCircle className="h-4 w-4" />
-          <AlertTitle>Database Error</AlertTitle>
-          <AlertDescription>
-            {dbError} 
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="ml-4"
-              onClick={() => window.open("https://firebase.google.com/docs/database/security", "_blank")}
-            >
-              View Documentation
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
-
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-3">
@@ -608,3 +569,4 @@ export default function ChatPage() {
     </div>
   );
 }
+
