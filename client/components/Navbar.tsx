@@ -1,61 +1,103 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
-import { useMemo } from "react";
-
+import { useState } from "react";
+import { Home, Info, Search, Heart, MessageCircle, History, Settings, User } from "lucide-react";
+import { LogOut } from "lucide-react";
+import { Menu, X } from "lucide-react";
 export default function Navbar() {
   const { user, profile, logout } = useAuth();
   const navigate = useNavigate();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const isLoggedIn = !!user;
 
-  const navItem = (to: string, label: string) => (
+  const navItem = (to: string, label: string, icon?: React.ReactNode) => (
     <NavLink
       to={to}
+      onClick={() => setIsMenuOpen(false)}
       className={({ isActive }) =>
-        `px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-          isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+        `px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 flex items-center space-x-2 ${isActive
+          ? "bg-gradient-to-r from-rose-500 to-red-500 text-white"
+          : "text-gray-700 hover:text-gray-900 hover:bg-gray-100"
         }`
       }
     >
-      {label}
+      {icon && <span>{icon}</span>}
+      <span>{label}</span>
     </NavLink>
   );
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <header className="sticky top-0 z-50 w-full border-b bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/60 shadow-sm">
       <div className="container flex h-16 items-center justify-between">
+        {/* Logo */}
         <Link to="/" className="flex items-center gap-2">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded bg-primary text-primary-foreground font-bold">BL</span>
-          <span className="text-lg font-extrabold tracking-tight">BloodLink</span>
+          <div className="w-9 h-9 bg-gradient-to-r from-rose-500 to-red-500 rounded-xl flex items-center justify-center shadow-lg">
+            <Heart className="h-5 w-5 text-white" />
+          </div>
+          <span className="text-lg font-extrabold bg-gradient-to-r from-rose-600 to-red-600 bg-clip-text text-transparent">
+            BloodLink
+          </span>
         </Link>
-        <nav className="hidden md:flex items-center gap-1">
-          {navItem("/", "Home")}
-          {navItem("/about", "About")}
-          {navItem("/donors", "Donors")}
-          {navItem("/request", "Request Blood")}
-          {isLoggedIn && navItem("/chat", "Chat")}
-          {isLoggedIn && profile?.role === "donor" && navItem("/dashboard/donor", "Donor")}
-          {isLoggedIn && profile?.role === "recipient" && navItem("/dashboard/recipient", "Recipient")}
-          {isLoggedIn && profile?.role === "admin" && navItem("/dashboard/admin", "Admin")}
-          {isLoggedIn && navItem("/history", "History")}
+
+        {/* Desktop Nav */}
+        <nav className="hidden md:flex items-center gap-2">
+          {navItem("/", "Home", <Home className="h-4 w-4" />)}
+          {navItem("/about", "About", <Info className="h-4 w-4" />)}
+          {navItem("/donors", "Find Donors", <Search className="h-4 w-4" />)}
+          {navItem("/request", "Request Blood", <Heart className="h-4 w-4" />)}
+          {isLoggedIn && navItem("/chat", "Messages", <MessageCircle className="h-4 w-4" />)}
+          {isLoggedIn && navItem("/history", "History", <History className="h-4 w-4" />)}
+          {isLoggedIn && profile?.role === "donor" && navItem("/dashboard/donor", "Donor Panel", <User className="h-4 w-4" />)}
+          {isLoggedIn && profile?.role === "recipient" && navItem("/dashboard/recipient", "My Requests", <User className="h-4 w-4" />)}
+          {isLoggedIn && profile?.role === "admin" && navItem("/dashboard/admin", "Admin", <Settings className="h-4 w-4" />)}
         </nav>
+
+        {/* Auth Buttons + Mobile Menu */}
         <div className="flex items-center gap-3">
           {isLoggedIn ? (
-            <>
-              <span className="hidden sm:block text-sm text-muted-foreground">
-                {profile?.name || user.email}
-              </span>
-              <Button variant="destructive" size="sm" onClick={() => logout().then(() => navigate("/"))}>
-                Logout
-              </Button>
-            </>
-          ) : (
-            <Button asChild size="sm">
-              <Link to="/auth">Login / Sign up</Link>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => logout().then(() => navigate("/"))}
+              className="border-2 border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300"
+            >
+              <LogOut className="h-4 w-4 mr-2" />
+              Logout
             </Button>
+          ) : (
+            <>
+              <Button asChild variant="outline" size="sm" className="border-2 border-rose-200 text-rose-600">
+                <Link to="/auth">Login</Link>
+              </Button>
+             
+            </>
           )}
+
+          {/* Hamburger Button */}
+          <button
+            className="md:hidden p-2 rounded-lg hover:bg-gray-100"
+            onClick={() => setIsMenuOpen(!isMenuOpen)}
+          >
+            {isMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+          </button>
         </div>
       </div>
+
+      {/* Mobile Menu (Slide-down) */}
+      {isMenuOpen && (
+        <div className="md:hidden bg-white border-t shadow-lg p-4 space-y-2">
+          {navItem("/", "Home")}
+          {navItem("/about", "About")}
+          {navItem("/donors", "Find Donors", <Search className="h-4 w-4" />)}
+          {navItem("/request", "Request Blood", <Heart className="h-4 w-4" />)}
+          {isLoggedIn && navItem("/chat", "Messages", <MessageCircle className="h-4 w-4" />)}
+          {isLoggedIn && navItem("/history", "History", <History className="h-4 w-4" />)}
+          {isLoggedIn && profile?.role === "donor" && navItem("/dashboard/donor", "Donor Panel", <User className="h-4 w-4" />)}
+          {isLoggedIn && profile?.role === "recipient" && navItem("/dashboard/recipient", "My Requests", <User className="h-4 w-4" />)}
+          {isLoggedIn && profile?.role === "admin" && navItem("/dashboard/admin", "Admin", <Settings className="h-4 w-4" />)}
+        </div>
+      )}
     </header>
   );
 }

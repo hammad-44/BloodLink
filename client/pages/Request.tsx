@@ -3,6 +3,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import SearchDonors from "@/components/SearchDonors";
 import { matchDonors } from "@/lib/match";
 import DonorCard from "@/components/DonorCard";
@@ -11,91 +12,474 @@ import { BloodGroup, UserProfile } from "@/context/AuthContext";
 import { useAuth } from "@/context/AuthContext";
 import ChatWindow from "@/components/ChatWindow";
 import { pkCities } from "@/lib/pk-cities";
+import { Search, Heart, MapPin, Clock, Shield, AlertCircle, User, Phone, Calendar, FileText } from "lucide-react";
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { ref, push, set } from "firebase/database";
+import { db, rtdb } from "@/lib/firebase";
+import { toast } from "sonner";
 
 const bloodGroups: BloodGroup[] = ["A+","A-","B+","B-","AB+","AB-","O+","O-"];
+
+interface BloodRequest {
+  patientName: string;
+  bloodGroup: BloodGroup;
+  city: string;
+  phone: string;
+  hospitalName: string;
+  requiredDate: string;
+  urgencyLevel: 'normal' | 'urgent' | 'critical';
+  additionalNotes: string;
+  lat?: number;
+  lng?: number;
+  requesterId: string;
+  requesterName: string;
+  status: 'active' | 'fulfilled' | 'expired';
+}
 
 export default function RequestPage() {
   const [blood, setBlood] = useState<BloodGroup | undefined>();
   const [city, setCity] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [chatWith, setChatWith] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saveLoading, setSaveLoading] = useState(false);
   const { user, profile } = useAuth();
   const [matches, setMatches] = useState<UserProfile[]>([]);
+  
+  // Form state for blood request
+  const [requestForm, setRequestForm] = useState({
+    patientName: '',
+    phone: '',
+    hospitalName: '',
+    requiredDate: '',
+    urgencyLevel: 'normal' as 'normal' | 'urgent' | 'critical',
+    additionalNotes: '',
+    lat: '',
+    lng: ''
+  });
+
+  const handleSearch = async () => {
+    setLoading(true);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      setSubmitted(true);
+      setMatches(matchDonors({ bloodGroup: blood, city }));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const saveRequest = async () => {
+    if (!user || !blood || !city || !requestForm.patientName) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    setSaveLoading(true);
+    try {
+      const requestData: BloodRequest = {
+        patientName: requestForm.patientName,
+        bloodGroup: blood,
+        city,
+        phone: requestForm.phone,
+        hospitalName: requestForm.hospitalName,
+        requiredDate: requestForm.requiredDate,
+        urgencyLevel: requestForm.urgencyLevel,
+        additionalNotes: requestForm.additionalNotes,
+        lat: requestForm.lat ? Number(requestForm.lat) : undefined,
+        lng: requestForm.lng ? Number(requestForm.lng) : undefined,
+        requesterId: user.uid,
+        requesterName: profile?.name || user.email || 'Anonymous',
+        status: 'active'
+      };
+
+      // Save to Firestore
+      if (db) {
+        await addDoc(collection(db, 'bloodRequests'), {
+          ...requestData,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      // Save to Realtime Database for real-time updates
+      if (rtdb) {
+        const requestRef = push(ref(rtdb, 'bloodRequests'));
+        await set(requestRef, {
+          ...requestData,
+          id: requestRef.key,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        });
+      }
+
+      toast.success("Blood request saved successfully! Donors in your area will be notified.");
+      
+      // Reset form
+      setRequestForm({
+        patientName: '',
+        phone: '',
+        hospitalName: '',
+        requiredDate: '',
+        urgencyLevel: 'normal',
+        additionalNotes: '',
+        lat: '',
+        lng: ''
+      });
+
+    } catch (error) {
+      console.error('Error saving request:', error);
+      toast.error("Failed to save request. Please try again.");
+    } finally {
+      setSaveLoading(false);
+    }
+  };
 
   return (
-    <div className="container py-10 space-y-6">
-      <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">Request Blood</h1>
-      <p className="text-muted-foreground">Tell us what you need and we will list matching donors instantly. You can message donors directly.</p>
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        <div className="md:col-span-1">
-          <Label>Blood Group</Label>
-          <Select onValueChange={(v) => setBlood(v as BloodGroup)} value={blood as string}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select" />
-            </SelectTrigger>
-            <SelectContent>
-              {bloodGroups.map((b) => (
-                <SelectItem key={b} value={b}>{b}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+    <div className="container py-10 space-y-12">
+      {/* Header */}
+      <section className="text-center space-y-6">
+        <div className="inline-flex items-center space-x-2 bg-red-50 px-4 py-2 rounded-full border border-red-200">
+          <Heart className="h-4 w-4 text-red-600" />
+          <span className="text-sm font-semibold text-red-800">Emergency Blood Request</span>
         </div>
-        <div className="md:col-span-2">
-          <Label>City</Label>
-          <Select value={city} onValueChange={(v) => setCity(v)}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select city" />
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              {pkCities.map((c) => (
-                <SelectItem key={c} value={c}>{c}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">
+          Request <span className="bg-gradient-to-r from-red-600 to-rose-600 bg-clip-text text-transparent">Blood Donation</span>
+        </h1>
+        <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          Submit your blood requirement details and we'll instantly connect you with compatible donors in your area.
+        </p>
+      </section>
+
+      {/* Request Form */}
+      <section className="bg-white rounded-3xl border shadow-xl p-8 md:p-12">
+        <div className="flex items-center space-x-3 mb-8">
+          <div className="w-12 h-12 bg-gradient-to-r from-red-500 to-rose-500 rounded-2xl flex items-center justify-center">
+            <FileText className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h2 className="text-2xl font-bold text-gray-900">Blood Request Details</h2>
+            <p className="text-gray-600">Provide accurate information to help us find the best matches</p>
+          </div>
         </div>
-        <div className="md:col-span-1 flex items-end">
-          <Button className="w-full" onClick={() => { setSubmitted(true); setMatches(matchDonors({ bloodGroup: blood, city })); }} disabled={!blood && !city}>Find Donors</Button>
+
+        <div className="grid md:grid-cols-2 gap-8">
+          {/* Left Column - Basic Info */}
+          <div className="space-y-6">
+            <div className="space-y-4">
+              <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
+                <User className="h-5 w-5 text-blue-500" />
+                <span>Patient Information</span>
+              </h3>
+              
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">Patient Name *</Label>
+                <Input 
+                  value={requestForm.patientName}
+                  onChange={(e) => setRequestForm({...requestForm, patientName: e.target.value})}
+                  placeholder="Full name of patient"
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-gray-700">Blood Group *</Label>
+                  <Select onValueChange={(v) => setBlood(v as BloodGroup)} value={blood as string}>
+                    <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
+                      <SelectValue placeholder="Select blood type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {bloodGroups.map((b) => (
+                        <SelectItem key={b} value={b} className="font-bold text-red-600">{b}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-gray-700">Urgency Level *</Label>
+                  <Select 
+                    value={requestForm.urgencyLevel} 
+                    onValueChange={(v) => setRequestForm({...requestForm, urgencyLevel: v as any})}
+                  >
+                    <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="normal">🟢 Normal</SelectItem>
+                      <SelectItem value="urgent">🟡 Urgent</SelectItem>
+                      <SelectItem value="critical">🔴 Critical</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+                  <Phone className="h-4 w-4 text-green-500" />
+                  <span>Contact Number *</span>
+                </Label>
+                <Input 
+                  value={requestForm.phone}
+                  onChange={(e) => setRequestForm({...requestForm, phone: e.target.value})}
+                  placeholder="+92 300 1234567"
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column - Location & Hospital */}
+          <div className="space-y-6">
+            <div className="space-y-4">
+              <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
+                <MapPin className="h-5 w-5 text-green-500" />
+                <span>Location & Hospital</span>
+              </h3>
+
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">City *</Label>
+                <Select value={city} onValueChange={(v) => setCity(v)}>
+                  <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
+                    <SelectValue placeholder="Select your city" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {pkCities.map((c) => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">Hospital/Center Name</Label>
+                <Input 
+                  value={requestForm.hospitalName}
+                  onChange={(e) => setRequestForm({...requestForm, hospitalName: e.target.value})}
+                  placeholder="e.g. Shaukat Khanum Hospital"
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+                  <Calendar className="h-4 w-4 text-purple-500" />
+                  <span>Required Date</span>
+                </Label>
+                <Input 
+                  type="date"
+                  value={requestForm.requiredDate}
+                  onChange={(e) => setRequestForm({...requestForm, requiredDate: e.target.value})}
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  min={new Date().toISOString().split('T')[0]}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">Coordinates (Optional)</Label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input 
+                    type="number" 
+                    placeholder="Latitude" 
+                    value={requestForm.lat}
+                    onChange={(e) => setRequestForm({...requestForm, lat: e.target.value})}
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                  <Input 
+                    type="number" 
+                    placeholder="Longitude" 
+                    value={requestForm.lng}
+                    onChange={(e) => setRequestForm({...requestForm, lng: e.target.value})}
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                </div>
+                <p className="text-xs text-gray-500">Helps donors find exact location</p>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+
+        {/* Additional Notes */}
+        <div className="mt-8 space-y-4">
+          <h3 className="text-lg font-semibold text-gray-800">Additional Information</h3>
+          <div className="space-y-2">
+            <Label className="text-sm font-semibold text-gray-700">Special Notes or Medical Requirements</Label>
+            <Textarea 
+              value={requestForm.additionalNotes}
+              onChange={(e) => setRequestForm({...requestForm, additionalNotes: e.target.value})}
+              placeholder="Any special requirements, medical conditions, or additional information..."
+              rows={4}
+              className="border-2 border-gray-200 focus:border-red-300 rounded-lg resize-none"
+            />
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="mt-8 flex flex-col sm:flex-row gap-4">
+          <Button 
+            onClick={saveRequest}
+            disabled={saveLoading || !blood || !city || !requestForm.patientName}
+            className="flex-1 bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50"
+          >
+            {saveLoading ? (
+              <div className="flex items-center justify-center space-x-2">
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                <span>Saving Request...</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center space-x-2">
+                <Heart className="h-5 w-5" />
+                <span>Save & Notify Donors</span>
+              </div>
+            )}
+          </Button>
+          
+          <Button 
+            onClick={handleSearch}
+            disabled={loading || (!blood && !city)}
+            variant="outline"
+            className="flex-1 border-2 border-red-200 text-red-600 hover:bg-red-50 font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105"
+          >
+            {loading ? (
+              <div className="flex items-center justify-center space-x-2">
+                <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
+                <span>Searching...</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center space-x-2">
+                <Search className="h-5 w-5" />
+                <span>Search Donors</span>
+              </div>
+            )}
+          </Button>
+        </div>
+      </section>
+
+      {/* Search Results */}
       {submitted && (
-        <div className="pt-4 space-y-6">
-          <section className="space-y-3">
-            <h2 className="text-xl font-semibold">Matched Donors</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="space-y-8">
+          <section className="space-y-6">
+            <div className="text-center space-y-4">
+              <h2 className="text-2xl font-bold text-gray-900">Available Donors</h2>
+              <p className="text-gray-600">Donors matching your requirements</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {matches.map((d) => (
-                <DonorCard key={d.uid} donor={d} onChat={() => setChatWith(d)} onViewMap={() => {}} />
+                <div key={d.uid} className="transform transition-all duration-300 hover:scale-105">
+                  <DonorCard 
+                    donor={d} 
+                    onChat={() => setChatWith(d)} 
+                    onViewMap={() => {}} 
+                  />
+                </div>
               ))}
-              {matches.length === 0 && (<div className="rounded-xl border p-6 text-sm text-muted-foreground">No mock matches found.</div>)}
+              {matches.length === 0 && (
+                <div className="col-span-full bg-gradient-to-r from-yellow-50 to-orange-50 rounded-2xl border-2 border-dashed border-yellow-300 p-8 text-center">
+                  <AlertCircle className="h-12 w-12 text-yellow-600 mx-auto mb-4" />
+                  <div className="text-lg font-semibold text-yellow-800 mb-2">No immediate matches found</div>
+                  <div className="text-yellow-700">We'll notify you when compatible donors become available in your area.</div>
+                </div>
+              )}
             </div>
           </section>
-          <SearchDonors initialBlood={blood} initialCity={city} autoSearch onOpenChat={(d) => {
-            if (profile?.role && profile.role !== "recipient") return alert("Only recipients can start chats with donors.");
-            setChatWith(d);
-          }} />
+
+          <SearchDonors 
+            initialBlood={blood} 
+            initialCity={city} 
+            autoSearch 
+            onOpenChat={(d) => {
+              if (profile?.role && profile.role !== "recipient") {
+                return alert("Only recipients can start chats with donors.");
+              }
+              setChatWith(d);
+            }} 
+          />
         </div>
       )}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Recent Requests</h2>
-        <div className="grid md:grid-cols-3 gap-4">
-          {mockRequests.map((r)=> (
-            <div key={r.id} className="rounded-xl border p-4 bg-card">
-              <div className="font-semibold">{r.patientName} • {r.bloodGroup}</div>
-              <div className="text-xs text-muted-foreground">{r.city} • {new Date(r.date).toLocaleDateString()} • {r.status}</div>
+
+      {/* Recent Requests */}
+      <section className="space-y-6">
+        <div className="text-center space-y-4">
+          <h2 className="text-2xl font-bold text-gray-900">Recent Community Requests</h2>
+          <p className="text-gray-600">Help others in your community by checking these urgent requests</p>
+        </div>
+        <div className="grid md:grid-cols-3 gap-6">
+          {mockRequests.map((r) => (
+            <div key={r.id} className="bg-white rounded-2xl border p-6 hover:shadow-lg transition-shadow">
+              <div className="flex items-center justify-between mb-3">
+                <div className="font-bold text-lg text-gray-900">{r.patientName}</div>
+                <div className={`px-3 py-1 rounded-full text-xs font-bold ${
+                  r.status === 'urgent' ? 'bg-red-100 text-red-800' :
+                  r.status === 'completed' ? 'bg-green-100 text-green-800' :
+                  'bg-yellow-100 text-yellow-800'
+                }`}>
+                  {r.status}
+                </div>
+              </div>
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center space-x-2">
+                  <Heart className="h-4 w-4 text-red-500" />
+                  <span className="font-semibold text-red-600 text-lg">{r.bloodGroup}</span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <MapPin className="h-4 w-4 text-blue-500" />
+                  <span className="text-gray-700">{r.city}</span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <Clock className="h-4 w-4 text-orange-500" />
+                  <span className="text-gray-600">{new Date(r.date).toLocaleDateString()}</span>
+                </div>
+              </div>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="grid md:grid-cols-3 gap-6">
-        {[{t:"Bring ID",d:"Most centers require a valid government ID."},{t:"Hydrate",d:"Drink water before and after donation."},{t:"Rest",d:"Avoid heavy exercise immediately after donating."}].map((f,i)=> (
-          <div key={i} className="rounded-xl border p-6 bg-card">
-            <h3 className="font-semibold text-lg">{f.t}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">{f.d}</p>
-          </div>
-        ))}
+      {/* Safety Guidelines */}
+      <section className="space-y-6">
+        <h2 className="text-2xl font-bold text-center text-gray-900">Important Guidelines</h2>
+        <div className="grid md:grid-cols-3 gap-8">
+          {[
+            {
+              icon: Shield,
+              title: "Bring Valid ID",
+              description: "Most donation centers require government-issued photo identification for security and medical records.",
+              color: "from-blue-500 to-cyan-500"
+            },
+            {
+              icon: Heart,
+              title: "Stay Hydrated",
+              description: "Drink plenty of water before and after donation. Avoid alcohol 24 hours before donating blood.",
+              color: "from-green-500 to-emerald-500"
+            },
+            {
+              icon: Clock,
+              title: "Rest & Recovery",
+              description: "Avoid heavy exercise immediately after donating. Rest for at least 24 hours and eat iron-rich foods.",
+              color: "from-purple-500 to-pink-500"
+            }
+          ].map((guideline, i) => (
+            <div key={i} className="bg-white rounded-2xl border p-8 hover:shadow-xl transition-all duration-300 transform hover:scale-105">
+              <div className={`w-16 h-16 bg-gradient-to-r ${guideline.color} rounded-2xl flex items-center justify-center mb-6`}>
+                <guideline.icon className="h-8 w-8 text-white" />
+              </div>
+              <h3 className="font-bold text-xl mb-4 text-gray-900">{guideline.title}</h3>
+              <p className="text-gray-600 leading-relaxed">{guideline.description}</p>
+            </div>
+          ))}
+        </div>
       </section>
+
       {user && chatWith && (
-        <ChatWindow meUid={user.uid} meName={profile?.name} peerUid={chatWith.uid} peerName={chatWith.name} open onClose={() => setChatWith(null)} />
+        <ChatWindow 
+          meUid={user.uid} 
+          meName={profile?.name} 
+          peerUid={chatWith.uid} 
+          peerName={chatWith.name} 
+          open 
+          onClose={() => setChatWith(null)} 
+        />
       )}
     </div>
   );

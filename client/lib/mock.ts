@@ -1,6 +1,6 @@
 import { UserProfile, BloodGroup } from "@/context/AuthContext";
 
-export type RequestItem = { id: string; recipientId: string; patientName: string; bloodGroup: BloodGroup; city: string; date: string; status: "pending" | "fulfilled" | "cancelled" };
+export type RequestItem = { id: string; recipientId: string; patientName: string; bloodGroup: BloodGroup; city: string; date: string; status: "pending" | "fulfilled" | "cancelled" | "urgent" | "completed" |"active" };
 export type DonationItem = { id: string; donorId: string; recipientId: string; bloodGroup: BloodGroup; date: string };
 
 export const mockUsers: UserProfile[] = [
@@ -12,7 +12,10 @@ export const mockUsers: UserProfile[] = [
 ];
 
 export const mockRequests: RequestItem[] = [
+  { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "completed" },
   { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "pending" },
+  { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "cancelled" },
+  { id: "r1", recipientId: "u4", patientName: "Zainab", bloodGroup: "A+", city: "Lahore", date: new Date().toISOString(), status: "urgent" },
   { id: "r2", recipientId: "u5", patientName: "Ahmad", bloodGroup: "B+", city: "Karachi", date: new Date(Date.now()-86400000*3).toISOString(), status: "fulfilled" },
 ];
 

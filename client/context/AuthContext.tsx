@@ -1,5 +1,10 @@
 import { ReactNode, createContext, useContext, useEffect, useMemo, useState } from "react";
-import { User, onAuthStateChanged, signOut } from "firebase/auth";
+import { 
+  User, 
+  onAuthStateChanged, 
+  signOut, 
+  sendEmailVerification 
+} from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -21,11 +26,11 @@ export interface UserProfile {
   role: UserRole;
   bloodGroup?: BloodGroup;
   city?: string;
-  city_lc?: string; // normalized lower-case city for querying
+  city_lc?: string;
   phone?: string;
   available?: boolean;
-  lastDonatedAt?: string; // ISO string
-  nextAvailableDate?: string; // ISO string (computed + stored for faster reads)
+  lastDonatedAt?: string;
+  nextAvailableDate?: string;
   lat?: number;
   lng?: number;
   updatedAt?: any;
@@ -40,6 +45,7 @@ interface Ctx {
   loading: boolean;
   refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
 }
 
 const AuthContext = createContext<Ctx | undefined>(undefined);
@@ -85,8 +91,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null);
   };
 
+  // NEW: Resend verification email
+  const resendVerificationEmail = async () => {
+    if (auth.currentUser && !auth.currentUser.emailVerified) {
+      await sendEmailVerification(auth.currentUser);
+    }
+  };
+
   const value = useMemo(
-    () => ({ user, profile, role, loading, refreshProfile, logout }),
+    () => ({ user, profile, role, loading, refreshProfile, logout, resendVerificationEmail }),
     [user, profile, role, loading],
   );
 

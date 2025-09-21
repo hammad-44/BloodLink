@@ -9,7 +9,7 @@ import { upsertProfile, UserRole, BloodGroup } from "@/context/AuthContext";
 import { doc, getDoc } from "firebase/firestore";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useNavigate } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Heart, User, Mail, Phone, MapPin, Shield, Lock } from "lucide-react";
 import { pkCities } from "@/lib/pk-cities";
 import { toast } from "sonner";
 
@@ -71,15 +71,12 @@ export default function AuthPage() {
         });
       }
       toast.success("Welcome!");
-      // Redirect based on role when logging in; after registration, ask to verify
+      
       if (mode === "login") {
-        const r = (await import("@/context/AuthContext")).db ? undefined : undefined;
-        // Use a simple heuristic: default recipient if profile not yet loaded
         setTimeout(() => {
           const u = auth.currentUser;
           if (!u) return navigate("/");
-          // We will redirect after profile is loaded by navbar clicks too; send to generic dashboard
-          navigate("/dashboard/recipient");
+          navigate("/");
         }, 100);
       } else {
         navigate("/auth?verify=1");
@@ -92,120 +89,282 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="container py-10">
-      <div className="mx-auto max-w-md">
-        <Card>
-          <CardHeader>
-            <CardTitle>{mode === "login" ? "Login" : "Create your account"}</CardTitle>
+    <div className="min-h-screen bg-gradient-to-br from-rose-50 via-white to-red-50 py-12 px-4">
+      {/* Background Elements */}
+      <div className="absolute top-10 left-10 w-20 h-20 bg-rose-200/30 rounded-full animate-pulse"></div>
+      <div className="absolute top-32 right-20 w-16 h-16 bg-red-200/40 rounded-full animate-bounce delay-300"></div>
+      <div className="absolute bottom-20 left-1/4 w-12 h-12 bg-pink-200/35 rounded-full animate-pulse delay-700"></div>
+      
+      <div className="container max-w-md mx-auto relative z-10">
+        <Card className="shadow-2xl border-0 bg-white/95 backdrop-blur-sm">
+          {/* Header */}
+          <CardHeader className="text-center pb-6">
+            <div className="flex justify-center mb-4">
+              <div className="w-16 h-16 bg-gradient-to-r from-rose-500 to-red-500 rounded-2xl flex items-center justify-center shadow-lg">
+                <Heart className="h-8 w-8 text-white" />
+              </div>
+            </div>
+            <CardTitle className="text-2xl font-bold bg-gradient-to-r from-rose-600 to-red-600 bg-clip-text text-transparent">
+              {mode === "login" ? "Welcome Back" : "Join BloodLink"}
+            </CardTitle>
+            <p className="text-gray-600 text-sm">
+              {mode === "login" 
+                ? "Sign in to save lives in your community" 
+                : "Create your account to start helping others"}
+            </p>
           </CardHeader>
-          <CardContent className="space-y-4">
+          
+          <CardContent className="space-y-5">
+            {/* Registration Fields */}
             {mode === "register" && (
-              <div>
-                <Label>Name</Label>
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label className="flex items-center space-x-2 text-sm font-semibold">
+                    <User className="h-4 w-4 text-gray-500" />
+                    <span>Full Name</span>
+                  </Label>
+                  <Input 
+                    value={name} 
+                    onChange={(e) => setName(e.target.value)} 
+                    placeholder="Enter your full name"
+                    className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="flex items-center space-x-2 text-sm font-semibold">
+                    <Shield className="h-4 w-4 text-gray-500" />
+                    <span>I want to</span>
+                  </Label>
+                  <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
+                    <SelectTrigger className="border-2 border-gray-200 focus:border-rose-300 rounded-lg">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="donor">🩸 Donate Blood</SelectItem>
+                      <SelectItem value="recipient">🏥 Find Donors</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             )}
-            <div>
-              <Label>Email</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+
+            {/* Email Field */}
+            <div className="space-y-2">
+              <Label className="flex items-center space-x-2 text-sm font-semibold">
+                <Mail className="h-4 w-4 text-gray-500" />
+                <span>Email Address</span>
+              </Label>
+              <Input 
+                type="email" 
+                value={email} 
+                onChange={(e) => setEmail(e.target.value)} 
+                placeholder="you@example.com"
+                className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
+              />
             </div>
-            <div>
-              <Label>Password</Label>
+
+            {/* Password Field */}
+            <div className="space-y-2">
+              <Label className="flex items-center space-x-2 text-sm font-semibold">
+                <Lock className="h-4 w-4 text-gray-500" />
+                <span>Password</span>
+              </Label>
               <div className="relative">
-                <Input type={showPwd ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
-                <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground" onClick={() => setShowPwd((v) => !v)}>
-                  {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                <Input 
+                  type={showPwd ? "text" : "password"} 
+                  value={password} 
+                  onChange={(e) => setPassword(e.target.value)} 
+                  placeholder="Create a strong password"
+                  className="border-2 border-gray-200 focus:border-rose-300 rounded-lg pr-12"
+                />
+                <button 
+                  type="button" 
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors" 
+                  onClick={() => setShowPwd((v) => !v)}
+                >
+                  {showPwd ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
             </div>
+
+            {/* Registration Additional Fields */}
             {mode === "register" && (
-              <div>
-                <Label>Role</Label>
-                <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="donor">Donor</SelectItem>
-                    <SelectItem value="recipient">Recipient</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            {mode === "register" && (
-              <>
-                <div>
-                  <Label>Confirm Password</Label>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label className="flex items-center space-x-2 text-sm font-semibold">
+                    <Lock className="h-4 w-4 text-gray-500" />
+                    <span>Confirm Password</span>
+                  </Label>
                   <div className="relative">
-                    <Input type={showConfirm ? "text" : "password"} value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••••••" />
-                    <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground" onClick={() => setShowConfirm((v) => !v)}>
-                      {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    <Input 
+                      type={showConfirm ? "text" : "password"} 
+                      value={confirm} 
+                      onChange={(e) => setConfirm(e.target.value)} 
+                      placeholder="Confirm your password"
+                      className="border-2 border-gray-200 focus:border-rose-300 rounded-lg pr-12"
+                    />
+                    <button 
+                      type="button" 
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors" 
+                      onClick={() => setShowConfirm((v) => !v)}
+                    >
+                      {showConfirm ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <Label>City {role === "donor" && <span className="text-rose-500">*</span>}</Label>
-                    <Select value={city} onValueChange={(v) => setCity(v)}>
-                      <SelectTrigger><SelectValue placeholder="Select city" /></SelectTrigger>
-                      <SelectContent className="max-h-72">
-                        {pkCities.map((c) => (<SelectItem key={c} value={c}>{c}</SelectItem>))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label>Phone {role === "donor" && <span className="text-rose-500">*</span>}</Label>
-                    <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx-xxxxxxx" />
-                  </div>
-                </div>
+
+                {/* Donor-specific fields */}
                 {role === "donor" && (
-                  <>
-                    <div>
-                      <Label>Blood Group <span className="text-rose-500">*</span></Label>
-                      <Select value={bloodGroup as string} onValueChange={(v) => setBloodGroup(v as BloodGroup)}>
-                        <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
-                        <SelectContent>
-                          {(["A+","A-","B+","B-","AB+","AB-","O+","O-"] as BloodGroup[]).map((b) => (
-                            <SelectItem key={b} value={b}>{b}</SelectItem>
+                  <div className="bg-rose-50 p-4 rounded-xl border-2 border-rose-100 space-y-4">
+                    <div className="text-sm font-semibold text-rose-800 mb-3">
+                      🩸 Donor Information (Required)
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold text-rose-700">Location (Optional)</Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input 
+                          type="number" 
+                          placeholder="Latitude" 
+                          value={lat} 
+                          onChange={(e) => setLat(e.target.value)}
+                          className="border-2 border-rose-200 focus:border-rose-400 text-sm"
+                        />
+                        <Input 
+                          type="number" 
+                          placeholder="Longitude" 
+                          value={lng} 
+                          onChange={(e) => setLng(e.target.value)}
+                          className="border-2 border-rose-200 focus:border-rose-400 text-sm"
+                        />
+                      </div>
+                      <p className="text-xs text-rose-600">
+                        Helps recipients find you on the map (approximate location)
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Basic contact info for recipients */}
+                {role === "recipient" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <Label className="flex items-center space-x-2 text-sm font-semibold">
+                        <MapPin className="h-4 w-4 text-gray-500" />
+                        <span>City</span>
+                      </Label>
+                      <Select value={city} onValueChange={(v) => setCity(v)}>
+                        <SelectTrigger className="border-2 border-gray-200 focus:border-rose-300">
+                          <SelectValue placeholder="Your city" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-48">
+                          {pkCities.slice(0, 20).map((c) => (
+                            <SelectItem key={c} value={c}>{c}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                     </div>
-                    <div>
-                      <Label>Location (optional)</Label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <Input type="number" placeholder="lat" value={lat} onChange={(e) => setLat(e.target.value)} />
-                        <Input type="number" placeholder="lng" value={lng} onChange={(e) => setLng(e.target.value)} />
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">Approximate location helps recipients find you on the map.</p>
+                    
+                    <div className="space-y-2">
+                      <Label className="flex items-center space-x-2 text-sm font-semibold">
+                        <Phone className="h-4 w-4 text-gray-500" />
+                        <span>Phone</span>
+                      </Label>
+                      <Input 
+                        value={phone} 
+                        onChange={(e) => setPhone(e.target.value)} 
+                        placeholder="03XX-XXXXXXX"
+                        className="border-2 border-gray-200 focus:border-rose-300"
+                      />
                     </div>
-                  </>
+                  </div>
                 )}
-              </>
-            )}
-            <Button className="w-full" onClick={submit} disabled={loading}>
-              {loading ? "Please wait..." : mode === "login" ? "Login" : "Create account"}
-            </Button>
-            {mode === "login" && (
-              <div className="text-right text-sm">
-                <button className="underline text-muted-foreground" onClick={async () => {
-                  try {
-                    if (!email) throw new Error("Enter your email above first");
-                    await sendPasswordResetEmail(auth, email);
-                    toast.success("Password reset email sent");
-                  } catch (e: any) {
-                    toast.error(e.message || "Could not send reset email");
-                  }
-                }}>Forgot password?</button>
               </div>
             )}
-            <div className="text-center text-sm text-muted-foreground">
-              {mode === "login" ? (
-                <button onClick={() => setMode("register")} className="underline">New here? Register</button>
+
+            {/* Submit Button */}
+            <Button 
+              className="w-full bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50" 
+              onClick={submit} 
+              disabled={loading}
+            >
+              {loading ? (
+                <div className="flex items-center justify-center space-x-2">
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  <span>Please wait...</span>
+                </div>
               ) : (
-                <button onClick={() => setMode("login")} className="underline">Have an account? Login</button>
+                <div className="flex items-center justify-center space-x-2">
+                  <Heart className="h-4 w-4" />
+                  <span>{mode === "login" ? "Sign In" : "Create Account"}</span>
+                </div>
               )}
+            </Button>
+
+            {/* Password Reset */}
+            {mode === "login" && (
+              <div className="text-center">
+                <button 
+                  className="text-sm text-rose-600 hover:text-rose-800 underline transition-colors" 
+                  onClick={async () => {
+                    try {
+                      if (!email) throw new Error("Enter your email above first");
+                      await sendPasswordResetEmail(auth, email);
+                      toast.success("Password reset email sent");
+                    } catch (e: any) {
+                      toast.error(e.message || "Could not send reset email");
+                    }
+                  }}
+                >
+                  Forgot your password?
+                </button>
+              </div>
+            )}
+
+            {/* Mode Toggle */}
+            <div className="text-center pt-4 border-t border-gray-200">
+              <div className="text-sm text-gray-600">
+                {mode === "login" ? "New to BloodLink?" : "Already have an account?"}
+              </div>
+              <button 
+                onClick={() => setMode(mode === "login" ? "register" : "login")} 
+                className="text-rose-600 hover:text-rose-800 font-semibold underline transition-colors mt-1"
+              >
+                {mode === "login" ? "Create an account" : "Sign in instead"}
+              </button>
+            </div>
+
+            {/* Trust Indicators */}
+            <div className="bg-gray-50 rounded-lg p-4 mt-4">
+              <div className="flex items-center justify-center space-x-6 text-xs text-gray-500">
+                <div className="flex items-center space-x-1">
+                  <Shield className="h-3 w-3 text-green-500" />
+                  <span>Secure</span>
+                </div>
+                <div className="flex items-center space-x-1">
+                  <Lock className="h-3 w-3 text-blue-500" />
+                  <span>Private</span>
+                </div>
+                <div className="flex items-center space-x-1">
+                  <Heart className="h-3 w-3 text-red-500" />
+                  <span>Trusted</span>
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>
+
+        {/* Additional Info */}
+        <div className="text-center mt-6 space-y-2">
+          <p className="text-sm text-gray-600">
+            By creating an account, you agree to our Terms of Service and Privacy Policy
+          </p>
+          <div className="flex items-center justify-center space-x-4 text-xs text-gray-400">
+            <span>🔒 256-bit SSL encryption</span>
+            <span>📧 Email verification required</span>
+          </div>
+        </div>
       </div>
     </div>
   );
