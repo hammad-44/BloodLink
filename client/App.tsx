@@ -16,8 +16,6 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { AuthProvider } from "@/context/AuthContext";
 import DashboardPage from "./pages/Dashboard";
-import DonorDashboard from "./pages/DonorDashboard";
-import RecipientDashboard from "./pages/RecipientDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 import HistoryPage from "./pages/History";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -48,8 +46,6 @@ const App = () => (
             <Route path="/request" element={<RequestPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/dashboard" element={<ProtectedRoute roles="any"><DashboardPage /></ProtectedRoute>} />
-            <Route path="/dashboard/donor" element={<ProtectedRoute roles={["donor"]}><DonorDashboard /></ProtectedRoute>} />
-            <Route path="/dashboard/recipient" element={<ProtectedRoute roles={["recipient"]}><RecipientDashboard /></ProtectedRoute>} />
             <Route path="/dashboard/admin" element={<ProtectedRoute roles={["admin"]}><AdminDashboard /></ProtectedRoute>} />
             <Route path="/dashboard/admin/users" element={<ProtectedRoute roles={["admin"]}><AdminUsersPage /></ProtectedRoute>} />
             <Route path="/dashboard/admin/reports" element={<ProtectedRoute roles={["admin"]}><AdminReportsPage /></ProtectedRoute>} />

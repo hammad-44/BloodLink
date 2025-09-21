@@ -2,50 +2,243 @@ import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { collection, getDocs, onSnapshot, query } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { collection, getDocs, onSnapshot, query, deleteDoc, doc, updateDoc, addDoc, serverTimestamp, where } from "firebase/firestore";
+import { db, rtdb } from "@/lib/firebase";
+import { ref, onValue } from "firebase/database";
 import { UserProfile } from "@/context/AuthContext";
-import { mockUsers, mockRequests, mockDonations } from "@/lib/mock";
-import { Users, FileText, Heart, TrendingUp, Shield, AlertTriangle, CheckCircle, Clock } from "lucide-react";
+import { Users, FileText, Heart, TrendingUp, Shield, AlertTriangle, CheckCircle, Clock, Edit, Trash2, Plus, MessageCircle } from "lucide-react";
+import { toast } from "sonner";
+
+interface BloodRequest {
+  id: string;
+  additionalNotes: string;
+  bloodGroup: string;
+  city: string;
+  createdAt: any;
+  hospitalName: string;
+  lat: number;
+  lng: number;
+  patientName: string;
+  phone: string;
+  requesterId: string;
+  requesterName: string;
+  requiredDate: string;
+  status: string;
+  updatedAt: any;
+  urgencyLevel: string;
+}
+
+interface Donation {
+  id: string;
+  bloodGroup: string;
+  createdAt: any;
+  donationDate: string;
+  donorId: string;
+  donorName: string;
+  hospitalName: string;
+  notes: string;
+  requestId: string;
+  status: string;
+}
+
+interface UserChat {
+  id: string;
+  chatId: string;
+  lastMessage: string;
+  lastMessageAt: number;
+  peerName: string;
+  peerUid: string;
+  unreadCount: number;
+  userId: string;
+}
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState<UserProfile[]>([]);
-  const [requests, setRequests] = useState(mockRequests);
-  const [donations, setDonations] = useState(mockDonations);
+  const [bloodRequests, setBloodRequests] = useState<BloodRequest[]>([]);
+  const [donations, setDonations] = useState<Donation[]>([]);
+  const [userChats, setUserChats] = useState<UserChat[]>([]);
+  const [activeTab, setActiveTab] = useState<"users" | "requests" | "donations" | "chats">("users");
+  const [showModal, setShowModal] = useState(false);
+  const [modalType, setModalType] = useState<"create" | "edit">("create");
+  const [editingItem, setEditingItem] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
 
+  // Form states
+  const [userForm, setUserForm] = useState({
+    name: '',
+    role: 'recipient' as 'donor' | 'recipient' | 'admin',
+    bloodGroup: '',
+    city: '',
+    phone: '',
+    available: true
+  });
+
+  const [requestForm, setRequestForm] = useState({
+    patientName: '',
+    bloodGroup: '',
+    city: '',
+    hospitalName: '',
+    phone: '',
+    requesterName: '',
+    requiredDate: '',
+    urgencyLevel: 'normal',
+    additionalNotes: '',
+    status: 'active'
+  });
+
+  // Fetch users
   useEffect(() => {
-    if (!db) {
-      setUsers(mockUsers);
-      return;
-    }
+    if (!db) return;
     const q = query(collection(db, "users"));
     const unsub = onSnapshot(q, (snap) => {
-      setUsers(snap.docs.map((d) => d.data() as UserProfile));
+      const userData = snap.docs.map((doc) => ({
+        ...doc.data(),
+        id: doc.id,
+        uid: doc.id
+      }) as UserProfile);
+      setUsers(userData);
+    });
+    return () => unsub();
+  }, []);
+
+  // Fetch blood requests
+  useEffect(() => {
+    if (!db) return;
+    const q = query(collection(db, "bloodRequests"));
+    const unsub = onSnapshot(q, (snap) => {
+      const requestData = snap.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data()
+      })) as BloodRequest[];
+      setBloodRequests(requestData);
+    });
+    return () => unsub();
+  }, []);
+
+  // Fetch donations
+  useEffect(() => {
+    if (!db) return;
+    const q = query(collection(db, "donations"));
+    const unsub = onSnapshot(q, (snap) => {
+      const donationData = snap.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data()
+      })) as Donation[];
+      setDonations(donationData);
+    });
+    return () => unsub();
+  }, []);
+
+  // Fetch user chats
+  useEffect(() => {
+    if (!db) return;
+    const q = query(collection(db, "userChats"));
+    const unsub = onSnapshot(q, (snap) => {
+      const chatData = snap.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data()
+      })) as UserChat[];
+      setUserChats(chatData);
     });
     return () => unsub();
   }, []);
 
   const stats = useMemo(() => ({
     totalUsers: users.length,
-    totalRequests: requests.length,
+    totalRequests: bloodRequests.length,
     totalDonations: donations.length,
+    totalChats: userChats.length,
     activeDonors: users.filter(u => u.role === "donor" && u.available).length,
-    recentActivity: donations.filter(d => Date.now() - new Date(d.date).getTime() < 7 * 24 * 60 * 60 * 1000).length
-  }), [users, requests, donations]);
+    urgentRequests: bloodRequests.filter(r => r.urgencyLevel === 'critical' || r.urgencyLevel === 'high').length,
+    recentActivity: donations.filter(d => {
+      const donationTime = d.createdAt?.toDate ? d.createdAt.toDate() : new Date(d.createdAt);
+      return Date.now() - donationTime.getTime() < 7 * 24 * 60 * 60 * 1000;
+    }).length
+  }), [users, bloodRequests, donations, userChats]);
 
-  const toggleBlock = async (u: UserProfile) => {
-    setUsers((arr) => arr.map((x) => x.uid === u.uid ? { ...x, blocked: !x["blocked" as any] } as any : x));
+  // CRUD Operations
+  const handleDelete = async (id: string, collection: string) => {
+    if (!confirm("Are you sure you want to delete this item?")) return;
+    
+    try {
+      await deleteDoc(doc(db, collection, id));
+      toast.success("Item deleted successfully");
+    } catch (error) {
+      console.error("Error deleting item:", error);
+      toast.error("Failed to delete item");
+    }
+  };
+
+  const handleEdit = (item: any, type: string) => {
+    setEditingItem(item);
+    setModalType("edit");
+    
+    if (type === "user") {
+      setUserForm({
+        name: item.name || '',
+        role: item.role || 'recipient',
+        bloodGroup: item.bloodGroup || '',
+        city: item.city || '',
+        phone: item.phone || '',
+        available: item.available !== false
+      });
+    } else if (type === "request") {
+      setRequestForm({
+        patientName: item.patientName || '',
+        bloodGroup: item.bloodGroup || '',
+        city: item.city || '',
+        hospitalName: item.hospitalName || '',
+        phone: item.phone || '',
+        requesterName: item.requesterName || '',
+        requiredDate: item.requiredDate || '',
+        urgencyLevel: item.urgencyLevel || 'normal',
+        additionalNotes: item.additionalNotes || '',
+        status: item.status || 'active'
+      });
+    }
+    
+    setShowModal(true);
+  };
+
+
+
+  const toggleUserStatus = async (user: UserProfile) => {
+    try {
+      const newStatus = !user.available;
+      await updateDoc(doc(db, "users", user.uid), {
+        available: newStatus,
+        updatedAt: serverTimestamp()
+      });
+      toast.success(`User ${newStatus ? 'activated' : 'deactivated'} successfully`);
+    } catch (error) {
+      console.error("Error updating user status:", error);
+      toast.error("Failed to update user status");
+    }
+  };
+
+  const formatDate = (timestamp: any) => {
+    if (!timestamp) return "N/A";
+    try {
+      const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+      return date.toLocaleDateString();
+    } catch {
+      return "Invalid Date";
+    }
   };
 
   return (
     <div className="container py-10 space-y-8">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
             Admin Dashboard
           </h1>
-          <p className="text-gray-600 mt-2">Monitor platform activity and manage users</p>
+          <p className="text-gray-600 mt-2">Monitor platform activity and manage all data</p>
         </div>
         <div className="flex items-center space-x-2">
           <div className="w-3 h-3 bg-green-500 rounded-full animate-pulse"></div>
@@ -54,47 +247,35 @@ export default function AdminDashboard() {
       </div>
 
       {/* Stats Cards */}
-      <section className="grid md:grid-cols-5 gap-6">
+      <section className="grid md:grid-cols-4 gap-6">
         {[
           {
             label: "Total Users",
             value: stats.totalUsers,
             icon: Users,
             color: "from-blue-500 to-cyan-500",
-            change: "+12%",
-            changeType: "increase"
+            subtext: `${stats.activeDonors} active donors`
           },
           {
-            label: "Active Donors",
-            value: stats.activeDonors,
-            icon: Heart,
-            color: "from-red-500 to-pink-500",
-            change: "+8%",
-            changeType: "increase"
-          },
-          {
-            label: "Total Requests",
+            label: "Blood Requests",
             value: stats.totalRequests,
             icon: FileText,
             color: "from-orange-500 to-yellow-500",
-            change: "+25%",
-            changeType: "increase"
+            subtext: `${stats.urgentRequests} urgent`
           },
           {
             label: "Donations",
             value: stats.totalDonations,
-            icon: CheckCircle,
-            color: "from-green-500 to-emerald-500",
-            change: "+15%",
-            changeType: "increase"
+            icon: Heart,
+            color: "from-red-500 to-pink-500",
+            subtext: `${stats.recentActivity} this week`
           },
           {
-            label: "This Week",
-            value: stats.recentActivity,
-            icon: TrendingUp,
-            color: "from-purple-500 to-violet-500",
-            change: "Active",
-            changeType: "neutral"
+            label: "Chat Sessions",
+            value: stats.totalChats,
+            icon: MessageCircle,
+            color: "from-green-500 to-emerald-500",
+            subtext: "Active conversations"
           }
         ].map((stat, i) => (
           <Card key={i} className="relative overflow-hidden border-0 shadow-lg hover:shadow-xl transition-shadow">
@@ -107,197 +288,205 @@ export default function AdminDashboard() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold text-gray-900">{stat.value}</div>
-              <div className={`text-xs flex items-center space-x-1 mt-1 ${stat.changeType === 'increase' ? 'text-green-600' :
-                  stat.changeType === 'decrease' ? 'text-red-600' : 'text-blue-600'
-                }`}>
-                <TrendingUp className="h-3 w-3" />
-                <span>{stat.change}</span>
-              </div>
+              <div className="text-xs text-gray-500 mt-1">{stat.subtext}</div>
             </CardContent>
           </Card>
         ))}
       </section>
 
-      {/* Quick Actions */}
-      <section className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-2xl p-6 border">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          {/* Text */}
-          <div>
-            <h2 className="text-xl font-semibold text-gray-900">Quick Actions</h2>
-            <p className="text-gray-600 text-sm mt-1">
-              Manage users and view detailed reports
-            </p>
-          </div>
-
-          {/* Buttons */}
-          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-blue-200 hover:bg-blue-50 w-full sm:w-auto"
+      {/* Tab Navigation */}
+      <section className="flex justify-center">
+        <div className="inline-flex bg-gray-100 rounded-lg p-1 shadow-inner">
+          {[
+            { key: "users", label: "Users", icon: Users },
+            { key: "requests", label: "Blood Requests", icon: FileText },
+            { key: "donations", label: "Donations", icon: Heart },
+            { key: "chats", label: "Chats", icon: MessageCircle }
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${
+                activeTab === tab.key
+                  ? "bg-white text-blue-600 shadow-sm"
+                  : "text-gray-600 hover:text-gray-900"
+              }`}
+              onClick={() => setActiveTab(tab.key as any)}
             >
-              <FileText className="h-4 w-4 mr-2" />
-              Export Data
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-green-200 hover:bg-green-50 w-full sm:w-auto"
-            >
-              <Shield className="h-4 w-4 mr-2" />
-              Security Logs
-            </Button>
-          </div>
+              <tab.icon className="h-4 w-4" />
+              <span>{tab.label}</span>
+            </button>
+          ))}
         </div>
       </section>
 
+  
 
-      {/* Users Management */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-lg flex items-center justify-center">
-              <Users className="h-4 w-4 text-white" />
-            </div>
-            <h2 className="text-xl font-semibold text-gray-900">User Management</h2>
-          </div>
-          <div className="flex items-center space-x-2 text-sm text-gray-600">
-            <div className="flex items-center space-x-1">
-              <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-              <span>{users.filter(u => !(u as any).blocked).length} Active</span>
-            </div>
-            <div className="flex items-center space-x-1">
-              <div className="w-2 h-2 bg-red-500 rounded-full"></div>
-              <span>{users.filter(u => (u as any).blocked).length} Blocked</span>
-            </div>
-          </div>
-        </div>
-
-        <Card className="border-0 shadow-lg">
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader className="bg-gray-50">
-                  <TableRow>
-                    <TableHead className="font-semibold">User</TableHead>
-                    <TableHead className="font-semibold">Role</TableHead>
-                    <TableHead className="font-semibold">Blood Type</TableHead>
-                    <TableHead className="font-semibold">Location</TableHead>
-                    <TableHead className="font-semibold">Contact</TableHead>
-                    <TableHead className="font-semibold">Status</TableHead>
-                    <TableHead className="text-right font-semibold">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {users.map((u) => (
-                    <TableRow key={u.uid} className="hover:bg-gray-50">
-                      <TableCell>
-                        <div className="flex items-center space-x-3">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${u.role === 'donor' ? 'bg-red-500' : u.role === 'admin' ? 'bg-purple-500' : 'bg-blue-500'
-                            }`}>
-                            {(u.name || u.uid).charAt(0).toUpperCase()}
-                          </div>
-                          <div>
-                            <div className="font-medium text-gray-900">{u.name || u.uid}</div>
-                            <div className="text-xs text-gray-500">{u.uid.slice(0, 8)}...</div>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span className={`px-2 py-1 rounded-full text-xs font-semibold ${u.role === 'donor' ? 'bg-red-100 text-red-800' :
-                            u.role === 'admin' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
-                          }`}>
-                          {u.role}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        {u.bloodGroup ? (
-                          <span className="px-2 py-1 bg-red-50 text-red-700 rounded font-bold text-sm">
-                            {u.bloodGroup}
-                          </span>
-                        ) : (
-                          <span className="text-gray-400">-</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-gray-700">{u.city || "-"}</TableCell>
-                      <TableCell className="text-gray-700">{u.phone || "-"}</TableCell>
-                      <TableCell>
-                        {(u as any).blocked ? (
-                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                            <AlertTriangle className="h-3 w-3 mr-1" />
-                            Blocked
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                            <CheckCircle className="h-3 w-3 mr-1" />
-                            Active
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant={(u as any).blocked ? "outline" : "destructive"}
-                          onClick={() => toggleBlock(u)}
-                          className="transition-all duration-200"
-                        >
-                          {(u as any).blocked ? "Unblock" : "Block"}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Requests & Donations */}
-      <section className="grid md:grid-cols-2 gap-8">
-        {/* Recent Requests */}
-        <div className="space-y-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 bg-gradient-to-r from-orange-500 to-yellow-500 rounded-lg flex items-center justify-center">
-              <FileText className="h-4 w-4 text-white" />
-            </div>
-            <h2 className="text-xl font-semibold text-gray-900">Recent Requests</h2>
-          </div>
-
+      {/* Data Tables */}
+      <section>
+        {activeTab === "users" && (
           <Card className="border-0 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b">
+              <div className="flex items-center space-x-3">
+                <Users className="h-5 w-5 text-blue-600" />
+                <CardTitle className="text-xl">User Management ({users.length})</CardTitle>
+              </div>
+            </CardHeader>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <Table>
-                  <TableHeader className="bg-gradient-to-r from-orange-50 to-yellow-50">
+                  <TableHeader className="bg-gray-50">
                     <TableRow>
-                      <TableHead className="font-semibold">Patient</TableHead>
-                      <TableHead className="font-semibold">Blood</TableHead>
-                      <TableHead className="font-semibold">Location</TableHead>
-                      <TableHead className="font-semibold">Status</TableHead>
+                      <TableHead>User</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Blood Type</TableHead>
+                      <TableHead>Location</TableHead>
+                      <TableHead>Contact</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {requests.map((r) => (
-                      <TableRow key={r.id} className="hover:bg-gray-50">
+                    {users.map((user) => (
+                      <TableRow key={user.uid} className="hover:bg-gray-50">
                         <TableCell>
-                          <div className="font-medium text-gray-900">{r.patientName}</div>
-                          <div className="text-xs text-gray-500">
-                            {new Date(r.date).toLocaleDateString()}
+                          <div className="flex items-center space-x-3">
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${
+                              user.role === 'donor' ? 'bg-red-500' : user.role === 'admin' ? 'bg-purple-500' : 'bg-blue-500'
+                            }`}>
+                              {(user.name || 'U').charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="font-medium">{user.name || 'Unknown'}</div>
+                              <div className="text-xs text-gray-500">{user.uid.slice(0, 8)}...</div>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
+                            user.role === 'donor' ? 'bg-red-100 text-red-800' :
+                            user.role === 'admin' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+                          }`}>
+                            {user.role}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          {user.bloodGroup ? (
+                            <span className="px-2 py-1 bg-red-50 text-red-700 rounded font-bold">
+                              {user.bloodGroup}
+                            </span>
+                          ) : '-'}
+                        </TableCell>
+                        <TableCell>{user.city || '-'}</TableCell>
+                        <TableCell>{user.phone || '-'}</TableCell>
+                        <TableCell>
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                            user.available ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                          }`}>
+                            {user.available ? 'Active' : 'Inactive'}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex space-x-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleEdit(user, "user")}
+                            >
+                              <Edit className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={user.available ? "destructive" : "default"}
+                              onClick={() => toggleUserStatus(user)}
+                            >
+                              {user.available ? 'Deactivate' : 'Activate'}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === "requests" && (
+          <Card className="border-0 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-orange-50 to-yellow-50 border-b">
+              <div className="flex items-center space-x-3">
+                <FileText className="h-5 w-5 text-orange-600" />
+                <CardTitle className="text-xl">Blood Requests ({bloodRequests.length})</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-gray-50">
+                    <TableRow>
+                      <TableHead>Patient</TableHead>
+                      <TableHead>Blood Type</TableHead>
+                      <TableHead>Hospital</TableHead>
+                      <TableHead>City</TableHead>
+                      <TableHead>Urgency</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {bloodRequests.map((request) => (
+                      <TableRow key={request.id} className="hover:bg-gray-50">
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{request.patientName}</div>
+                            <div className="text-xs text-gray-500">{request.requesterName}</div>
                           </div>
                         </TableCell>
                         <TableCell>
                           <span className="px-2 py-1 bg-red-50 text-red-700 rounded font-bold">
-                            {r.bloodGroup}
+                            {request.bloodGroup}
                           </span>
                         </TableCell>
-                        <TableCell className="text-gray-700">{r.city}</TableCell>
+                        <TableCell>{request.hospitalName}</TableCell>
+                        <TableCell>{request.city}</TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${r.status === 'urgent' ? 'bg-red-100 text-red-800' :
-                              r.status === 'completed' ? 'bg-green-100 text-green-800' :
-                                'bg-yellow-100 text-yellow-800'
-                            }`}>
-                            {r.status}
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                            request.urgencyLevel === 'critical' ? 'bg-red-100 text-red-800' :
+                            request.urgencyLevel === 'high' ? 'bg-orange-100 text-orange-800' :
+                            'bg-yellow-100 text-yellow-800'
+                          }`}>
+                            {request.urgencyLevel}
                           </span>
+                        </TableCell>
+                        <TableCell>
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                            request.status === 'completed' ? 'bg-green-100 text-green-800' :
+                            request.status === 'donated' ? 'bg-blue-100 text-blue-800' :
+                            'bg-yellow-100 text-yellow-800'
+                          }`}>
+                            {request.status}
+                          </span>
+                        </TableCell>
+                        <TableCell>{formatDate(request.createdAt)}</TableCell>
+                        <TableCell>
+                          <div className="flex space-x-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleEdit(request, "request")}
+                            >
+                              <Edit className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => handleDelete(request.id, "bloodRequests")}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -306,43 +495,60 @@ export default function AdminDashboard() {
               </div>
             </CardContent>
           </Card>
-        </div>
+        )}
 
-        {/* Recent Donations */}
-        <div className="space-y-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 bg-gradient-to-r from-green-500 to-emerald-500 rounded-lg flex items-center justify-center">
-              <Heart className="h-4 w-4 text-white" />
-            </div>
-            <h2 className="text-xl font-semibold text-gray-900">Recent Donations</h2>
-          </div>
-
+        {activeTab === "donations" && (
           <Card className="border-0 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-red-50 to-pink-50 border-b">
+              <div className="flex items-center space-x-3">
+                <Heart className="h-5 w-5 text-red-600" />
+                <CardTitle className="text-xl">Donations ({donations.length})</CardTitle>
+              </div>
+            </CardHeader>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <Table>
-                  <TableHeader className="bg-gradient-to-r from-green-50 to-emerald-50">
+                  <TableHeader className="bg-gray-50">
                     <TableRow>
-                      <TableHead className="font-semibold">Donor</TableHead>
-                      <TableHead className="font-semibold">Recipient</TableHead>
-                      <TableHead className="font-semibold">Blood</TableHead>
-                      <TableHead className="font-semibold">Date</TableHead>
+                      <TableHead>Donor</TableHead>
+                      <TableHead>Blood Type</TableHead>
+                      <TableHead>Hospital</TableHead>
+                      <TableHead>Donation Date</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Notes</TableHead>
+                      <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {donations.map((d) => (
-                      <TableRow key={d.id} className="hover:bg-gray-50">
+                    {donations.map((donation) => (
+                      <TableRow key={donation.id} className="hover:bg-gray-50">
                         <TableCell>
-                          <div className="font-medium text-gray-900">{d.donorId}</div>
+                          <div>
+                            <div className="font-medium">{donation.donorName}</div>
+                            <div className="text-xs text-gray-500">{donation.donorId.slice(0, 8)}...</div>
+                          </div>
                         </TableCell>
-                        <TableCell className="text-gray-700">{d.recipientId}</TableCell>
                         <TableCell>
-                          <span className="px-2 py-1 bg-green-50 text-green-700 rounded font-bold">
-                            {d.bloodGroup}
+                          <span className="px-2 py-1 bg-red-50 text-red-700 rounded font-bold">
+                            {donation.bloodGroup}
                           </span>
                         </TableCell>
-                        <TableCell className="text-gray-700">
-                          {new Date(d.date).toLocaleDateString()}
+                        <TableCell>{donation.hospitalName}</TableCell>
+                        <TableCell>{new Date(donation.donationDate).toLocaleDateString()}</TableCell>
+                        <TableCell>
+                          <span className="px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs font-medium">
+                            {donation.status}
+                          </span>
+                        </TableCell>
+                        <TableCell className="max-w-xs truncate">{donation.notes}</TableCell>
+                        <TableCell>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => handleDelete(donation.id, "donations")}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -351,8 +557,67 @@ export default function AdminDashboard() {
               </div>
             </CardContent>
           </Card>
-        </div>
+        )}
+
+        {activeTab === "chats" && (
+          <Card className="border-0 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-green-50 to-emerald-50 border-b">
+              <div className="flex items-center space-x-3">
+                <MessageCircle className="h-5 w-5 text-green-600" />
+                <CardTitle className="text-xl">Chat Sessions ({userChats.length})</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-gray-50">
+                    <TableRow>
+                      <TableHead>Chat ID</TableHead>
+                      <TableHead>Participants</TableHead>
+                      <TableHead>Last Message</TableHead>
+                      <TableHead>Last Active</TableHead>
+                      <TableHead>Unread Count</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {userChats.map((chat) => (
+                      <TableRow key={chat.id} className="hover:bg-gray-50">
+                        <TableCell className="font-mono text-xs">{chat.chatId.slice(0, 20)}...</TableCell>
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{chat.peerName}</div>
+                            <div className="text-xs text-gray-500">{chat.userId.slice(0, 8)}...</div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="max-w-xs truncate">{chat.lastMessage}</TableCell>
+                        <TableCell>{new Date(chat.lastMessageAt).toLocaleDateString()}</TableCell>
+                        <TableCell>
+                          {chat.unreadCount > 0 && (
+                            <span className="px-2 py-1 bg-red-100 text-red-800 rounded-full text-xs font-medium">
+                              {chat.unreadCount}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => handleDelete(chat.id, "userChats")}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </section>
+
 
       {/* System Health */}
       <section className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-6 border border-blue-100">

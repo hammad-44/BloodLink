@@ -48,29 +48,35 @@ export default function Navbar() {
           {navItem("/request", "Request Blood", <Heart className="h-4 w-4" />)}
           {isLoggedIn && navItem("/chat", "Messages", <MessageCircle className="h-4 w-4" />)}
           {isLoggedIn && navItem("/history", "History", <History className="h-4 w-4" />)}
-          {isLoggedIn && profile?.role === "donor" && navItem("/dashboard/donor", "Donor Panel", <User className="h-4 w-4" />)}
-          {isLoggedIn && profile?.role === "recipient" && navItem("/dashboard/recipient", "My Requests", <User className="h-4 w-4" />)}
           {isLoggedIn && profile?.role === "admin" && navItem("/dashboard/admin", "Admin", <Settings className="h-4 w-4" />)}
         </nav>
 
         {/* Auth Buttons + Mobile Menu */}
         <div className="flex items-center gap-3">
           {isLoggedIn ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => logout().then(() => navigate("/"))}
-              className="border-2 border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300"
-            >
-              <LogOut className="h-4 w-4 mr-2" />
-              Logout
-            </Button>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
+                <User className="h-4 w-4 text-gray-500" />
+                <span className="text-sm font-medium text-gray-700">
+                  {profile?.name || user?.email}
+                </span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => logout().then(() => navigate("/"))}
+                className="border-2 border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300"
+              >
+                <LogOut className="h-4 w-4 mr-2" />
+                Logout
+              </Button>
+            </div>
           ) : (
             <>
               <Button asChild variant="outline" size="sm" className="border-2 border-rose-200 text-rose-600">
                 <Link to="/auth">Login</Link>
               </Button>
-             
+
             </>
           )}
 
@@ -93,8 +99,6 @@ export default function Navbar() {
           {navItem("/request", "Request Blood", <Heart className="h-4 w-4" />)}
           {isLoggedIn && navItem("/chat", "Messages", <MessageCircle className="h-4 w-4" />)}
           {isLoggedIn && navItem("/history", "History", <History className="h-4 w-4" />)}
-          {isLoggedIn && profile?.role === "donor" && navItem("/dashboard/donor", "Donor Panel", <User className="h-4 w-4" />)}
-          {isLoggedIn && profile?.role === "recipient" && navItem("/dashboard/recipient", "My Requests", <User className="h-4 w-4" />)}
           {isLoggedIn && profile?.role === "admin" && navItem("/dashboard/admin", "Admin", <Settings className="h-4 w-4" />)}
         </div>
       )}

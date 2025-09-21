@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/context/AuthContext";
-import { mockDonations, mockRequests } from "@/lib/mock";
-import { Heart, FileText, Calendar, MapPin, User, Clock, CheckCircle, AlertCircle, XCircle } from "lucide-react";
-import { collection, query, where, onSnapshot, orderBy } from "firebase/firestore";
+import { Heart, FileText, Calendar, MapPin, User, Clock, CheckCircle, AlertCircle, XCircle, Plus, Hospital } from "lucide-react";
+import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp, updateDoc, doc, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { toast } from "sonner";
 
 interface HistoryStats {
   totalDonations: number;
@@ -15,11 +21,44 @@ interface HistoryStats {
   lastActivity: Date | null;
 }
 
+interface BloodRequest {
+  id: string;
+  patientName: string;
+  bloodGroup: string;
+  city: string;
+  hospitalName: string;
+  phone: string;
+  requesterName: string;
+  requiredDate: string;
+  status: string;
+  urgencyLevel: string;
+  createdAt: any;
+}
+
+interface Donation {
+  id: string;
+  donorId: string;
+  requestId: string;
+  bloodGroup: string;
+  donationDate: string;
+  hospitalName: string;
+  notes: string;
+  status: string;
+  createdAt: any;
+  // Related request data
+  patientName?: string;
+  requesterName?: string;
+  city?: string;
+}
+
 export default function HistoryPage() {
   const { user, profile } = useAuth();
   const [view, setView] = useState<"donations" | "requests">("donations");
-  const [donations, setDonations] = useState(mockDonations);
-  const [requests, setRequests] = useState(mockRequests);
+  const [donations, setDonations] = useState<Donation[]>([]);
+  const [requests, setRequests] = useState<BloodRequest[]>([]);
+  const [activeRequests, setActiveRequests] = useState<BloodRequest[]>([]);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<HistoryStats>({
     totalDonations: 0,
     totalRequests: 0,
@@ -28,60 +67,239 @@ export default function HistoryPage() {
     lastActivity: null
   });
 
+  // Add donation form state
+  const [donationForm, setDonationForm] = useState({
+    requestId: '',
+    donationDate: new Date().toISOString().split('T')[0],
+    hospitalName: '',
+    notes: ''
+  });
+
   useEffect(() => {
     if (profile?.role === "recipient") setView("requests");
   }, [profile?.role]);
 
+  // Fetch user's donations
   useEffect(() => {
-    if (!user) return;
+    if (!user || !db) return;
 
-    // Try to load from Firebase, fallback to mock data
-    if (db) {
-      const donationsQuery = query(
-        collection(db, "donations"),
-        where("donorId", "==", user.uid),
-        orderBy("createdAt", "desc")
-      );
+    const donationsQuery = query(
+      collection(db, "donations"),
+      where("donorId", "==", user.uid),
+      orderBy("createdAt", "desc")
+    );
+
+    const unsubscribe = onSnapshot(donationsQuery, async (snapshot) => {
+      const donationData: Donation[] = [];
       
-      const requestsQuery = query(
-        collection(db, "bloodRequests"),
-        where("requesterId", "==", user.uid),
-        orderBy("createdAt", "desc")
-      );
-
-      const unsubDonations = onSnapshot(donationsQuery, (snapshot) => {
-        const donationData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (donationData.length > 0) {
-          setDonations(donationData as any);
+      for (const docSnapshot of snapshot.docs) {
+        const data = docSnapshot.data();
+        
+        // Fetch related request data
+        let requestData = {};
+        if (data.requestId) {
+          try {
+            const requestQuery = query(
+              collection(db, "bloodRequests"),
+              where("__name__", "==", data.requestId)
+            );
+            const requestSnapshot = await getDocs(requestQuery);
+            if (!requestSnapshot.empty) {
+              const request = requestSnapshot.docs[0].data();
+              requestData = {
+                patientName: request.patientName,
+                requesterName: request.requesterName,
+                city: request.city
+              };
+            }
+          } catch (error) {
+            console.error("Error fetching request data:", error);
+          }
         }
-      });
 
-      const unsubRequests = onSnapshot(requestsQuery, (snapshot) => {
-        const requestData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (requestData.length > 0) {
-          setRequests(requestData as any);
-        }
-      });
+        donationData.push({
+          id: docSnapshot.id,
+          donorId: data.donorId,
+          requestId: data.requestId,
+          bloodGroup: data.bloodGroup,
+          donationDate: data.donationDate,
+          hospitalName: data.hospitalName,
+          notes: data.notes,
+          status: data.status || 'completed',
+          createdAt: data.createdAt,
+          ...requestData
+        });
+      }
+      
+      setDonations(donationData);
+    });
 
-      return () => {
-        unsubDonations();
-        unsubRequests();
-      };
+    return () => unsubscribe();
+  }, [user]);
+
+  // Fetch user's requests
+  useEffect(() => {
+    if (!user || !db) return;
+
+    const requestsQuery = query(
+      collection(db, "bloodRequests"),
+      where("requesterId", "==", user.uid),
+      orderBy("createdAt", "desc")
+    );
+
+    const unsubscribe = onSnapshot(requestsQuery, (snapshot) => {
+      const requestData: BloodRequest[] = [];
+      
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        requestData.push({
+          id: doc.id,
+          patientName: data.patientName,
+          bloodGroup: data.bloodGroup,
+          city: data.city,
+          hospitalName: data.hospitalName,
+          phone: data.phone,
+          requesterName: data.requesterName,
+          requiredDate: data.requiredDate,
+          status: data.status,
+          urgencyLevel: data.urgencyLevel,
+          createdAt: data.createdAt
+        });
+      });
+      
+      setRequests(requestData);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // Fetch active requests for donation modal
+  useEffect(() => {
+    if (!db || profile?.role !== 'donor') return;
+
+    const activeRequestsQuery = query(
+      collection(db, "bloodRequests"),
+      where("status", "==", "active"),
+      orderBy("createdAt", "desc")
+    );
+
+    const unsubscribe = onSnapshot(activeRequestsQuery, (snapshot) => {
+      const requestData: BloodRequest[] = [];
+      
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        requestData.push({
+          id: doc.id,
+          patientName: data.patientName,
+          bloodGroup: data.bloodGroup,
+          city: data.city,
+          hospitalName: data.hospitalName,
+          phone: data.phone,
+          requesterName: data.requesterName,
+          requiredDate: data.requiredDate,
+          status: data.status,
+          urgencyLevel: data.urgencyLevel,
+          createdAt: data.createdAt
+        });
+      });
+      
+      setActiveRequests(requestData);
+    });
+
+    return () => unsubscribe();
+  }, [profile]);
+
+  // Calculate stats
+  useEffect(() => {
+    const completedRequests = requests.filter(r => r.status === 'completed').length;
+    const lastDonation = donations.length > 0 ? donations[0].createdAt : null;
+    const lastRequest = requests.length > 0 ? requests[0].createdAt : null;
+    
+    let lastActivity = null;
+    if (lastDonation && lastRequest) {
+      lastActivity = lastDonation.toDate() > lastRequest.toDate() ? lastDonation.toDate() : lastRequest.toDate();
+    } else if (lastDonation) {
+      lastActivity = lastDonation.toDate();
+    } else if (lastRequest) {
+      lastActivity = lastRequest.toDate();
     }
 
-    // Calculate stats from mock data
-    const userDonations = mockDonations.filter(d => d.donorId === user.uid);
-    const userRequests = mockRequests.filter(r => r.recipientId === user.uid);
-    const completedRequests = userRequests.filter(r => r.status === 'completed').length;
-    
     setStats({
-      totalDonations: userDonations.length,
-      totalRequests: userRequests.length,
+      totalDonations: donations.length,
+      totalRequests: requests.length,
       completedRequests,
-      livesImpacted: userDonations.length * 3, // Each donation can help up to 3 people
-      lastActivity: userDonations.length > 0 ? new Date(userDonations[0].date) : null
+      livesImpacted: donations.length * 3,
+      lastActivity
     });
-  }, [user]);
+  }, [donations, requests]);
+
+  const handleAddDonation = async () => {
+    if (!user || !donationForm.requestId) {
+      toast.error("Please select a blood request");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // Find the selected request
+      const selectedRequest = activeRequests.find(r => r.id === donationForm.requestId);
+      if (!selectedRequest) {
+        toast.error("Selected request not found");
+        return;
+      }
+
+      // Add donation record
+      await addDoc(collection(db, "donations"), {
+        donorId: user.uid,
+        donorName: profile?.name || "Anonymous Donor",
+        requestId: donationForm.requestId,
+        bloodGroup: selectedRequest.bloodGroup,
+        donationDate: donationForm.donationDate,
+        hospitalName: donationForm.hospitalName || selectedRequest.hospitalName,
+        notes: donationForm.notes,
+        status: 'completed',
+        createdAt: serverTimestamp()
+      });
+
+      // Update request status to 'donated'
+      await updateDoc(doc(db, "bloodRequests", donationForm.requestId), {
+        status: 'donated',
+        updatedAt: serverTimestamp()
+      });
+
+      toast.success("Donation recorded successfully! The recipient has been notified.");
+      
+      // Reset form and close modal
+      setDonationForm({
+        requestId: '',
+        donationDate: new Date().toISOString().split('T')[0],
+        hospitalName: '',
+        notes: ''
+      });
+      setShowAddModal(false);
+    } catch (error) {
+      console.error("Error adding donation:", error);
+      toast.error("Failed to record donation");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompleteRequest = async (requestId: string) => {
+    if (!user) return;
+
+    try {
+      await updateDoc(doc(db, "bloodRequests", requestId), {
+        status: 'completed',
+        updatedAt: serverTimestamp()
+      });
+
+      toast.success("Request marked as completed. Thank you for confirming!");
+    } catch (error) {
+      console.error("Error completing request:", error);
+      toast.error("Failed to complete request");
+    }
+  };
 
   if (!user) {
     return (
@@ -103,12 +321,14 @@ export default function HistoryPage() {
     switch (status) {
       case 'completed':
         return <CheckCircle className="h-4 w-4 text-green-500" />;
-      case 'urgent':
-        return <AlertCircle className="h-4 w-4 text-red-500" />;
+      case 'donated':
+        return <Heart className="h-4 w-4 text-blue-500" />;
+      case 'active':
+        return <Clock className="h-4 w-4 text-yellow-500" />;
       case 'cancelled':
         return <XCircle className="h-4 w-4 text-gray-500" />;
       default:
-        return <Clock className="h-4 w-4 text-yellow-500" />;
+        return <AlertCircle className="h-4 w-4 text-red-500" />;
     }
   };
 
@@ -116,12 +336,14 @@ export default function HistoryPage() {
     switch (status) {
       case 'completed':
         return 'bg-green-100 text-green-800';
-      case 'urgent':
-        return 'bg-red-100 text-red-800';
+      case 'donated':
+        return 'bg-blue-100 text-blue-800';
+      case 'active':
+        return 'bg-yellow-100 text-yellow-800';
       case 'cancelled':
         return 'bg-gray-100 text-gray-800';
       default:
-        return 'bg-yellow-100 text-yellow-800';
+        return 'bg-red-100 text-red-800';
     }
   };
 
@@ -137,6 +359,16 @@ export default function HistoryPage() {
             {profile?.role === 'donor' ? 'Track your donations and impact' : 'Monitor your blood requests and responses'}
           </p>
         </div>
+        
+        {profile?.role === 'donor' && (
+          <Button
+            onClick={() => setShowAddModal(true)}
+            className="bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white"
+          >
+            <Plus className="h-4 w-4 mr-2" />
+            Record Donation
+          </Button>
+        )}
       </div>
 
       {/* Stats Cards */}
@@ -256,26 +488,23 @@ export default function HistoryPage() {
               <Table>
                 <TableHeader className="bg-gray-50">
                   <TableRow>
-                    <TableHead className="font-semibold">Donation ID</TableHead>
-                    <TableHead className="font-semibold">Recipient</TableHead>
+                    <TableHead className="font-semibold">Patient Name</TableHead>
                     <TableHead className="font-semibold">Blood Type</TableHead>
-                    <TableHead className="font-semibold">Date</TableHead>
-                    <TableHead className="font-semibold">Location</TableHead>
+                    <TableHead className="font-semibold">Donation Date</TableHead>
+                    <TableHead className="font-semibold">Hospital</TableHead>
+                    <TableHead className="font-semibold">Requester</TableHead>
                     <TableHead className="font-semibold">Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {donations.filter((d) => d.donorId === user.uid).map((d, index) => (
+                  {donations.map((d) => (
                     <TableRow key={d.id} className="hover:bg-gray-50">
-                      <TableCell className="font-medium text-gray-900">
-                        #{d.id.slice(0, 8)}...
-                      </TableCell>
                       <TableCell>
                         <div className="flex items-center space-x-2">
                           <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center">
                             <User className="h-3 w-3 text-white" />
                           </div>
-                          <span>{d.recipientId}</span>
+                          <span className="font-medium">{d.patientName || 'Unknown Patient'}</span>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -286,28 +515,31 @@ export default function HistoryPage() {
                       <TableCell>
                         <div className="flex items-center space-x-2">
                           <Calendar className="h-4 w-4 text-gray-400" />
-                          <span>{new Date(d.date).toLocaleDateString()}</span>
+                          <span>{new Date(d.donationDate).toLocaleDateString()}</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center space-x-2">
-                          <MapPin className="h-4 w-4 text-gray-400" />
-                          <span className="text-gray-600">City Hospital</span>
+                          <Hospital className="h-4 w-4 text-gray-400" />
+                          <span className="text-gray-600">{d.hospitalName}</span>
                         </div>
                       </TableCell>
                       <TableCell>
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                          <CheckCircle className="h-3 w-3 mr-1" />
-                          Completed
+                        <span className="text-gray-600">{d.requesterName || 'Unknown'}</span>
+                      </TableCell>
+                      <TableCell>
+                        <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(d.status)}`}>
+                          {getStatusIcon(d.status)}
+                          <span className="ml-1 capitalize">{d.status}</span>
                         </span>
                       </TableCell>
                     </TableRow>
                   ))}
-                  {donations.filter((d) => d.donorId === user.uid).length === 0 && (
+                  {donations.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={6} className="text-center py-8 text-gray-500">
                         <Heart className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-                        No donations recorded yet. Start saving lives by donating blood!
+                        No donations recorded yet. Start saving lives by recording your donations!
                       </TableCell>
                     </TableRow>
                   )}
@@ -331,20 +563,17 @@ export default function HistoryPage() {
               <Table>
                 <TableHeader className="bg-gray-50">
                   <TableRow>
-                    <TableHead className="font-semibold">Request ID</TableHead>
                     <TableHead className="font-semibold">Patient Name</TableHead>
                     <TableHead className="font-semibold">Blood Type</TableHead>
-                    <TableHead className="font-semibold">Location</TableHead>
-                    <TableHead className="font-semibold">Date Created</TableHead>
+                    <TableHead className="font-semibold">Hospital</TableHead>
+                    <TableHead className="font-semibold">Required Date</TableHead>
                     <TableHead className="font-semibold">Status</TableHead>
+                    <TableHead className="font-semibold">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {requests.filter((r) => r.recipientId === user.uid).map((r) => (
+                  {requests.map((r) => (
                     <TableRow key={r.id} className="hover:bg-gray-50">
-                      <TableCell className="font-medium text-gray-900">
-                        #{r.id.slice(0, 8)}...
-                      </TableCell>
                       <TableCell>
                         <div className="flex items-center space-x-2">
                           <div className="w-6 h-6 bg-purple-500 rounded-full flex items-center justify-center">
@@ -360,14 +589,14 @@ export default function HistoryPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center space-x-2">
-                          <MapPin className="h-4 w-4 text-gray-400" />
-                          <span className="text-gray-600">{r.city}</span>
+                          <Hospital className="h-4 w-4 text-gray-400" />
+                          <span className="text-gray-600">{r.hospitalName}</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center space-x-2">
                           <Calendar className="h-4 w-4 text-gray-400" />
-                          <span>{new Date(r.date).toLocaleDateString()}</span>
+                          <span>{new Date(r.requiredDate).toLocaleDateString()}</span>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -376,9 +605,20 @@ export default function HistoryPage() {
                           <span className="ml-1 capitalize">{r.status}</span>
                         </span>
                       </TableCell>
+                      <TableCell>
+                        {r.status === 'donated' && (
+                          <Button
+                            size="sm"
+                            onClick={() => handleCompleteRequest(r.id)}
+                            className="bg-green-500 hover:bg-green-600 text-white"
+                          >
+                            Mark Complete
+                          </Button>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
-                  {requests.filter((r) => r.recipientId === user.uid).length === 0 && (
+                  {requests.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={6} className="text-center py-8 text-gray-500">
                         <FileText className="h-8 w-8 mx-auto mb-2 text-gray-300" />
@@ -392,6 +632,83 @@ export default function HistoryPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Add Donation Modal */}
+      <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Record New Donation</DialogTitle>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Select Blood Request</Label>
+              <Select value={donationForm.requestId} onValueChange={(v) => setDonationForm({...donationForm, requestId: v})}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Choose a request to fulfill" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {activeRequests.map((request) => (
+                    <SelectItem key={request.id} value={request.id}>
+                      <div className="flex items-center space-x-2">
+                        <span className="font-bold text-red-600">{request.bloodGroup}</span>
+                        <span>-</span>
+                        <span>{request.patientName}</span>
+                        <span className="text-gray-500">({request.city})</span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Donation Date</Label>
+              <Input
+                type="date"
+                value={donationForm.donationDate}
+                onChange={(e) => setDonationForm({...donationForm, donationDate: e.target.value})}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Hospital/Center Name</Label>
+              <Input
+                value={donationForm.hospitalName}
+                onChange={(e) => setDonationForm({...donationForm, hospitalName: e.target.value})}
+                placeholder="Enter hospital name"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Additional Notes (Optional)</Label>
+              <Textarea
+                value={donationForm.notes}
+                onChange={(e) => setDonationForm({...donationForm, notes: e.target.value})}
+                placeholder="Any additional information..."
+                rows={3}
+              />
+            </div>
+
+            <div className="flex space-x-3 pt-4">
+              <Button
+                variant="outline"
+                onClick={() => setShowAddModal(false)}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleAddDonation}
+                disabled={loading || !donationForm.requestId}
+                className="flex-1 bg-red-500 hover:bg-red-600"
+              >
+                {loading ? "Recording..." : "Record Donation"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Impact Summary */}
       {profile?.role === 'donor' && stats.totalDonations > 0 && (

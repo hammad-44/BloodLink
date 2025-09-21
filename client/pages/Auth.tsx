@@ -37,7 +37,7 @@ export default function AuthPage() {
         const cred = await signInWithEmailAndPassword(auth, email, password);
         if (!cred.user.emailVerified) {
           toast.message("Please verify your email to access dashboards");
-          navigate("/auth?verify=1");
+          navigate("/");
         } else {
           let role: UserRole = "recipient";
           try {
