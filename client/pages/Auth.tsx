@@ -79,7 +79,7 @@ export default function AuthPage() {
           navigate("/");
         }, 100);
       } else {
-        navigate("/auth?verify=1");
+        navigate("/");
       }
     } catch (e: any) {
       toast.error(e.message || "Failed");

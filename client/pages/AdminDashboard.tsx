@@ -56,18 +56,25 @@ interface UserChat {
   unreadCount: number;
   userId: string;
 }
-
+interface Testimonial {
+  id: string;
+  message: string;
+  rating: number;
+  userId: string;
+  userName?: string;
+  createdAt: any;
+}
 export default function AdminDashboard() {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [bloodRequests, setBloodRequests] = useState<BloodRequest[]>([]);
   const [donations, setDonations] = useState<Donation[]>([]);
   const [userChats, setUserChats] = useState<UserChat[]>([]);
-  const [activeTab, setActiveTab] = useState<"users" | "requests" | "donations" | "chats">("users");
+  const [activeTab, setActiveTab] = useState<"users" | "requests" | "donations" | "chats" | "testimonials">("users");
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState<"create" | "edit">("create");
   const [editingItem, setEditingItem] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-
+  const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   // Form states
   const [userForm, setUserForm] = useState({
     name: '',
@@ -90,6 +97,26 @@ export default function AdminDashboard() {
     additionalNotes: '',
     status: 'active'
   });
+  // Fetch testimonials
+  // Fetch testimonials with user names
+  useEffect(() => {
+    if (!db) return;
+    const q = query(collection(db, "testimonials"));
+    const unsub = onSnapshot(q, (snap) => {
+      const testimonialData = snap.docs.map((doc) => {
+        const data = doc.data() as Testimonial;
+        const user = users.find((u) => u.uid === data.userId);
+        return {
+          id: doc.id,
+          ...data,
+          userName: user ? user.name : "Unknown User",
+        };
+      });
+      setTestimonials(testimonialData as Testimonial[]);
+    });
+    return () => unsub();
+  }, [users]); // 👈 depends on users
+
 
   // Fetch users
   useEffect(() => {
@@ -164,7 +191,7 @@ export default function AdminDashboard() {
   // CRUD Operations
   const handleDelete = async (id: string, collection: string) => {
     if (!confirm("Are you sure you want to delete this item?")) return;
-    
+
     try {
       await deleteDoc(doc(db, collection, id));
       toast.success("Item deleted successfully");
@@ -177,7 +204,7 @@ export default function AdminDashboard() {
   const handleEdit = (item: any, type: string) => {
     setEditingItem(item);
     setModalType("edit");
-    
+
     if (type === "user") {
       setUserForm({
         name: item.name || '',
@@ -201,7 +228,7 @@ export default function AdminDashboard() {
         status: item.status || 'active'
       });
     }
-    
+
     setShowModal(true);
   };
 
@@ -277,6 +304,7 @@ export default function AdminDashboard() {
             color: "from-green-500 to-emerald-500",
             subtext: "Active conversations"
           }
+          
         ].map((stat, i) => (
           <Card key={i} className="relative overflow-hidden border-0 shadow-lg hover:shadow-xl transition-shadow">
             <div className={`absolute inset-0 bg-gradient-to-r ${stat.color} opacity-5`}></div>
@@ -301,15 +329,15 @@ export default function AdminDashboard() {
             { key: "users", label: "Users", icon: Users },
             { key: "requests", label: "Blood Requests", icon: FileText },
             { key: "donations", label: "Donations", icon: Heart },
-            { key: "chats", label: "Chats", icon: MessageCircle }
+            { key: "chats", label: "Chats", icon: MessageCircle },
+            { key: "testimonials", label: "Testimonials", icon: FileText },
           ].map((tab) => (
             <button
               key={tab.key}
-              className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${
-                activeTab === tab.key
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
+              className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${activeTab === tab.key
+                ? "bg-white text-blue-600 shadow-sm"
+                : "text-gray-600 hover:text-gray-900"
+                }`}
               onClick={() => setActiveTab(tab.key as any)}
             >
               <tab.icon className="h-4 w-4" />
@@ -319,7 +347,7 @@ export default function AdminDashboard() {
         </div>
       </section>
 
-  
+
 
       {/* Data Tables */}
       <section>
@@ -350,9 +378,8 @@ export default function AdminDashboard() {
                       <TableRow key={user.uid} className="hover:bg-gray-50">
                         <TableCell>
                           <div className="flex items-center space-x-3">
-                            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${
-                              user.role === 'donor' ? 'bg-red-500' : user.role === 'admin' ? 'bg-purple-500' : 'bg-blue-500'
-                            }`}>
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${user.role === 'donor' ? 'bg-red-500' : user.role === 'admin' ? 'bg-purple-500' : 'bg-blue-500'
+                              }`}>
                               {(user.name || 'U').charAt(0).toUpperCase()}
                             </div>
                             <div>
@@ -362,10 +389,9 @@ export default function AdminDashboard() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                            user.role === 'donor' ? 'bg-red-100 text-red-800' :
+                          <span className={`px-2 py-1 rounded-full text-xs font-semibold ${user.role === 'donor' ? 'bg-red-100 text-red-800' :
                             user.role === 'admin' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
-                          }`}>
+                            }`}>
                             {user.role}
                           </span>
                         </TableCell>
@@ -379,9 +405,8 @@ export default function AdminDashboard() {
                         <TableCell>{user.city || '-'}</TableCell>
                         <TableCell>{user.phone || '-'}</TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            user.available ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                          }`}>
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${user.available ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                            }`}>
                             {user.available ? 'Active' : 'Inactive'}
                           </span>
                         </TableCell>
@@ -452,20 +477,18 @@ export default function AdminDashboard() {
                         <TableCell>{request.hospitalName}</TableCell>
                         <TableCell>{request.city}</TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            request.urgencyLevel === 'critical' ? 'bg-red-100 text-red-800' :
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${request.urgencyLevel === 'critical' ? 'bg-red-100 text-red-800' :
                             request.urgencyLevel === 'high' ? 'bg-orange-100 text-orange-800' :
-                            'bg-yellow-100 text-yellow-800'
-                          }`}>
+                              'bg-yellow-100 text-yellow-800'
+                            }`}>
                             {request.urgencyLevel}
                           </span>
                         </TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            request.status === 'completed' ? 'bg-green-100 text-green-800' :
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${request.status === 'completed' ? 'bg-green-100 text-green-800' :
                             request.status === 'donated' ? 'bg-blue-100 text-blue-800' :
-                            'bg-yellow-100 text-yellow-800'
-                          }`}>
+                              'bg-yellow-100 text-yellow-800'
+                            }`}>
                             {request.status}
                           </span>
                         </TableCell>
@@ -616,6 +639,67 @@ export default function AdminDashboard() {
             </CardContent>
           </Card>
         )}
+
+        {activeTab === "testimonials" && (
+          <Card className="border-0 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-purple-50 to-pink-50 border-b">
+              <div className="flex items-center space-x-3">
+                <FileText className="h-5 w-5 text-purple-600" />
+                <CardTitle className="text-xl">Testimonials ({testimonials.length})</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-gray-50">
+                    <TableRow>
+                      <TableHead>User</TableHead>
+                      <TableHead>Message</TableHead>
+                      <TableHead>Rating</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {testimonials.map((t) => (
+                      <TableRow key={t.id} className="hover:bg-gray-50">
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{t.userName || "Unknown User"}</div>
+                            <div className="text-xs text-gray-500">{t.userId?.slice(0, 8)}...</div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="max-w-xs truncate">{t.message}</TableCell>
+                        <TableCell>
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <span
+                              key={star}
+                              className={`text-lg ${star <= (t.rating || 0) ? "text-yellow-400" : "text-gray-300"
+                                }`}
+                            >
+                              ★
+                            </span>
+                          ))}
+                        </TableCell>
+                        <TableCell>{formatDate(t.createdAt)}</TableCell>
+                        <TableCell>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => handleDelete(t.id, "testimonials")}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
       </section>
 
 

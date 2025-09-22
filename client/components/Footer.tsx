@@ -1,7 +1,25 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Heart, Mail, Phone, MapPin, Facebook, Twitter, Instagram, Youtube } from "lucide-react";
+import { collection, query, where, getDocs } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 export default function Footer() {
+  const [donorCount, setDonorCount] = useState<number>(0);
+
+  useEffect(() => {
+    const fetchDonors = async () => {
+      try {
+        const q = query(collection(db, "users"), where("role", "==", "donor"));
+        const snapshot = await getDocs(q);
+        setDonorCount(snapshot.size); // number of donor documents
+      } catch (err) {
+        console.error("Error fetching donor count:", err);
+      }
+    };
+    fetchDonors();
+  }, []);
+
   return (
     <footer className="mt-16 bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 text-white">
       {/* Main Footer */}
@@ -138,7 +156,7 @@ export default function Footer() {
         <div className="container py-8">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
             <div className="space-y-2">
-              <div className="text-2xl font-bold text-rose-400">1000+</div>
+              <div className="text-2xl font-bold text-rose-400">  {donorCount > 0 ? donorCount : "—"}</div>
               <div className="text-sm text-gray-400">Registered Donors</div>
             </div>
             <div className="space-y-2">

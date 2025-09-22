@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { rtdb, db } from "@/lib/firebase";
 import { onValue, push, ref, set, update, remove } from "firebase/database";
-import { doc, updateDoc, increment, setDoc } from "firebase/firestore";
+import { doc, updateDoc, setDoc, increment } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -35,24 +35,24 @@ interface Msg {
 function chatIdFor(a: string, b: string) { return [a, b].sort().join("__"); }
 
 const mockSeed: Msg[] = [
-  { 
-    id: "m1", 
-    sender: "peer", 
-    text: "Hi! I can donate A+ this week.", 
+  {
+    id: "m1",
+    sender: "peer",
+    text: "Hi! I can donate A+ this week.",
     createdAt: Date.now() - 1000 * 60 * 60,
     readBy: {}
   },
-  { 
-    id: "m2", 
-    sender: "me", 
-    text: "Great! Can we meet at City Hospital?", 
+  {
+    id: "m2",
+    sender: "me",
+    text: "Great! Can we meet at City Hospital?",
     createdAt: Date.now() - 1000 * 55 * 60,
     readBy: {}
   },
-  { 
-    id: "m3", 
-    sender: "peer", 
-    text: "Yes, tomorrow 11 AM works.", 
+  {
+    id: "m3",
+    sender: "peer",
+    text: "Yes, tomorrow 11 AM works.",
     createdAt: Date.now() - 1000 * 50 * 60,
     readBy: {}
   },
@@ -72,8 +72,8 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
   useEffect(() => {
     if (!rtdb) {
       // Mock mode with incremental updates
-      setMessages(mockSeed.map((m) => ({ 
-        ...m, 
+      setMessages(mockSeed.map((m) => ({
+        ...m,
         sender: m.sender === "peer" ? peerUid : meUid,
         readBy: { [meUid]: Date.now() }
       })));
@@ -81,10 +81,10 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
         setIsTyping(true);
         setTimeout(() => {
           setIsTyping(false);
-          setMessages((arr) => [...arr, { 
-            id: "m4", 
-            sender: peerUid, 
-            text: "Please bring ID.", 
+          setMessages((arr) => [...arr, {
+            id: "m4",
+            sender: peerUid,
+            text: "Please bring ID.",
             createdAt: Date.now(),
             readBy: {}
           }]);
@@ -96,7 +96,7 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
     // Setup chat structure
     const chatRef = ref(rtdb, `chats/${chatId}`);
     const participantsRef = ref(rtdb, `chats/${chatId}/participants`);
-    
+
     // Initialize chat if it doesn't exist
     update(participantsRef, {
       [meUid]: true,
@@ -108,16 +108,50 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
     const messagesUnsub = onValue(messagesRef, (snap) => {
       const val = snap.val() || {};
       const arr: Msg[] = Object.entries(val)
-        .filter(([, v]: any) => !v.deleted || (v.deletedBy && !v.deletedBy.includes(meUid)))
+        .filter(([, v]: any) => !v.deleted && (!v.deletedBy || !v.deletedBy.includes(meUid)))
         .map(([id, v]: any) => ({ id, ...(v as any) }));
-      
+
       arr.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+      // FIXED: Only scroll for new messages from others, not your own
+      const wasAtBottom = (() => {
+        const container = endRef.current?.parentElement?.parentElement;
+        if (!container) return true;
+        const { scrollTop, scrollHeight, clientHeight } = container;
+        return scrollHeight - scrollTop - clientHeight < 50;
+      })();
+
+      const isNewPeerMessage = arr.length > messages.length &&
+        arr[arr.length - 1]?.sender !== meUid;
+
       setMessages(arr);
-      
-      // Mark messages as read
       markMessagesAsRead(arr);
-      
-      setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 0);
+      if (wasAtBottom || isNewPeerMessage) {
+        setTimeout(() => {
+          // Find the actual scrollable container within ScrollArea
+          let scrollContainer = endRef.current?.parentElement;
+
+          // Look for the scrollable element (usually has overflow styles)
+          while (scrollContainer && scrollContainer !== document.body) {
+            const computedStyle = window.getComputedStyle(scrollContainer);
+            if (computedStyle.overflowY === 'auto' ||
+              computedStyle.overflowY === 'scroll' ||
+              scrollContainer.classList.contains('scroll-area') ||
+              scrollContainer.hasAttribute('data-radix-scroll-area-viewport')) {
+              break;
+            }
+            scrollContainer = scrollContainer.parentElement;
+          }
+
+          if (scrollContainer) {
+            scrollContainer.scrollTo({
+              top: scrollContainer.scrollHeight,
+              behavior: 'smooth'
+            });
+          }
+        }, 50);
+      }
+
     });
 
     // Listen to peer's online status
@@ -163,8 +197,8 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
   // Mark messages as read
   const markMessagesAsRead = async (msgs: Msg[]) => {
     if (!rtdb || !db) return;
-    
-    const unreadMessages = msgs.filter(m => 
+
+    const unreadMessages = msgs.filter(m =>
       m.sender !== meUid && (!m.readBy || !m.readBy[meUid])
     );
 
@@ -175,7 +209,7 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
     unreadMessages.forEach(msg => {
       updates[`chats/${chatId}/messages/${msg.id}/readBy/${meUid}`] = Date.now();
     });
-    
+
     await update(ref(rtdb), updates);
 
     // Update unread count in Firestore
@@ -193,14 +227,14 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
   const send = async () => {
     const content = text.trim();
     if (!content) return;
-    
+
     const now = Date.now();
-    
+
     if (!rtdb) {
-      setMessages((arr) => [...arr, { 
-        id: String(now), 
-        sender: meUid, 
-        text: content, 
+      setMessages((arr) => [...arr, {
+        id: String(now),
+        sender: meUid,
+        text: content,
         createdAt: now,
         readBy: { [meUid]: now }
       }]);
@@ -211,9 +245,9 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
     try {
       // Send message to Realtime DB
       const msgRef = push(ref(rtdb, `chats/${chatId}/messages`));
-      await set(msgRef, { 
-        sender: meUid, 
-        text: content, 
+      await set(msgRef, {
+        sender: meUid,
+        text: content,
         createdAt: now,
         readBy: { [meUid]: now }
       });
@@ -255,10 +289,10 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
   // Handle typing indicator
   const handleTyping = (value: string) => {
     setText(value);
-    
+
     if (rtdb && value.trim()) {
       set(ref(rtdb, `userPresence/${meUid}/typing/${chatId}`), Date.now());
-      
+
       // Clear typing indicator after 3 seconds of no typing
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = setTimeout(() => {
@@ -267,61 +301,77 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
     }
   };
 
-  // Delete message
   const deleteMessage = async (messageId: string, deleteForEveryone: boolean = false) => {
     if (!rtdb) return;
 
     try {
       const msgRef = ref(rtdb, `chats/${chatId}/messages/${messageId}`);
-      
+
       if (deleteForEveryone) {
-        // Mark as deleted for everyone
-        await update(msgRef, {
-          deleted: true,
-          text: "This message was deleted"
-        });
+        // Hard delete immediately
+        await set(msgRef, null);
       } else {
-        // Add current user to deletedBy array
+        // Check if both users have now deleted this message
         const snapshot = await new Promise<any>((resolve) => {
           onValue(msgRef, resolve, { onlyOnce: true });
         });
-        
+
         const currentData = snapshot.val() || {};
         const deletedBy = currentData.deletedBy || [];
-        
-        if (!deletedBy.includes(meUid)) {
+        const newDeletedBy = [...deletedBy, meUid];
+
+        if (newDeletedBy.includes(peerUid) && newDeletedBy.includes(meUid)) {
+          // Both users deleted - hard delete
+          await set(msgRef, null);
+        } else {
+          // Soft delete
           await update(msgRef, {
-            deletedBy: [...deletedBy, meUid]
+            deletedBy: newDeletedBy
           });
         }
       }
-      
+
       setSelectedMessage(null);
     } catch (error) {
       console.error("Error deleting message:", error);
     }
   };
-
-  // Clear chat history
   const clearChatHistory = async () => {
     if (!rtdb || !confirm("Are you sure you want to clear chat history? This cannot be undone.")) return;
 
     try {
-      // Mark all messages as deleted for current user
+      const messagesRef = ref(rtdb, `chats/${chatId}/messages`);
+      const snapshot = await new Promise<any>((resolve) => {
+        onValue(messagesRef, resolve, { onlyOnce: true });
+      });
+
+      const allMessages = snapshot.val() || {};
       const updates: Record<string, any> = {};
-      messages.forEach(msg => {
+
+      Object.keys(allMessages).forEach(msgId => {
+        const msg = allMessages[msgId];
         const deletedBy = msg.deletedBy || [];
+
         if (!deletedBy.includes(meUid)) {
-          updates[`chats/${chatId}/messages/${msg.id}/deletedBy`] = [...deletedBy, meUid];
+          updates[`chats/${chatId}/messages/${msgId}/deletedBy`] = [...deletedBy, meUid];
         }
       });
-      
-      await update(ref(rtdb), updates);
+
+      if (Object.keys(updates).length > 0) {
+        await update(ref(rtdb), updates);
+      }
+
+      // Update Firestore to clear last message
+      if (db) {
+        await updateDoc(doc(db, `userChats`, `${meUid}_${chatId}`), {
+          lastMessage: "",
+          lastMessageAt: Date.now()
+        });
+      }
     } catch (error) {
       console.error("Error clearing chat history:", error);
     }
   };
-
   const formatTime = (timestamp?: number) => {
     if (!timestamp) return '';
     return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -350,12 +400,7 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
           </div>
         </div>
         <div className="flex items-center space-x-2">
-          <Button variant="ghost" size="sm" className="hover:bg-white/80 transition-colors">
-            <Phone className="h-4 w-4 text-gray-600" />
-          </Button>
-          <Button variant="ghost" size="sm" className="hover:bg-white/80 transition-colors">
-            <Video className="h-4 w-4 text-gray-600" />
-          </Button>
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" className="hover:bg-white/80 transition-colors">
@@ -377,9 +422,9 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
         <div className="space-y-4">
           {messages.map((m, index) => {
             const mine = m.sender === meUid;
-            const showTime = index === 0 || (messages[index-1]?.createdAt && m.createdAt && 
-              m.createdAt - messages[index-1].createdAt > 300000); // 5 minutes
-            
+            const showTime = index === 0 || (messages[index - 1]?.createdAt && m.createdAt &&
+              m.createdAt - messages[index - 1].createdAt > 300000); // 5 minutes
+
             return (
               <div key={m.id}>
                 {showTime && (
@@ -388,11 +433,11 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
                   </div>
                 )}
                 <div className={`flex ${mine ? "justify-end" : "justify-start"} group`}>
-                  <div 
+                  <div
                     className={`
                       max-w-[75%] rounded-2xl px-4 py-3 text-sm shadow-sm transform transition-all duration-200 cursor-pointer
-                      ${mine 
-                        ? "bg-gradient-to-r from-rose-500 to-red-500 text-white rounded-br-md" 
+                      ${mine
+                        ? "bg-gradient-to-r from-rose-500 to-red-500 text-white rounded-br-md"
                         : "bg-white border border-gray-100 text-gray-800 rounded-bl-md"
                       }
                       group-hover:shadow-md group-hover:scale-[1.02]
@@ -405,7 +450,7 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
                     ) : (
                       <div>{m.text}</div>
                     )}
-                    
+
                     <div className="flex items-center justify-between mt-1">
                       <div className={`text-xs ${mine ? 'text-rose-100' : 'text-gray-400'}`}>
                         {formatTime(m.createdAt)}
@@ -421,26 +466,28 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
                         </div>
                       )}
                     </div>
-                    
+
+                    {/* Message Actions */}
                     {/* Message Actions */}
                     {selectedMessage === m.id && (
-                      <div className="absolute top-full left-0 mt-1 bg-white border rounded-lg shadow-lg p-2 z-10">
-                        <div className="flex space-x-2">
+                      <div className={`absolute top-full mt-1 bg-white border rounded-lg shadow-lg p-2 z-10 min-w-max ${mine ? 'right-0' : 'left-0'
+                        }`}>
+                        <div className="flex flex-col space-y-1">
                           {mine && (
-                            <Button 
-                              size="sm" 
+                            <Button
+                              size="sm"
                               variant="ghost"
                               onClick={() => deleteMessage(m.id, true)}
-                              className="text-red-600 hover:text-red-700"
+                              className="text-red-600 hover:text-red-700 text-xs px-2 py-1 h-auto"
                             >
                               Delete for everyone
                             </Button>
                           )}
-                          <Button 
-                            size="sm" 
+                          <Button
+                            size="sm"
                             variant="ghost"
                             onClick={() => deleteMessage(m.id, false)}
-                            className="text-gray-600 hover:text-gray-700"
+                            className="text-gray-600 hover:text-gray-700 text-xs px-2 py-1 h-auto"
                           >
                             Delete for me
                           </Button>
@@ -452,7 +499,7 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
               </div>
             );
           })}
-          
+
           {/* Typing Indicator */}
           {isTyping && (
             <div className="flex justify-start">
@@ -463,7 +510,6 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
                     <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-100"></div>
                     <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-200"></div>
                   </div>
-                  <span className="text-xs text-gray-400 ml-2">typing...</span>
                 </div>
               </div>
             </div>
@@ -484,7 +530,7 @@ export default function ChatPanel({ meUid, meName, peerUid, peerName }: ChatPane
               onKeyDown={(e) => e.key === "Enter" && send()}
             />
           </div>
-          <Button 
+          <Button
             onClick={send}
             disabled={!text.trim()}
             className="rounded-full w-12 h-12 bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 transition-all duration-200 transform hover:scale-105 disabled:opacity-50"

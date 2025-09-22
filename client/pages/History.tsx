@@ -12,6 +12,7 @@ import { Heart, FileText, Calendar, MapPin, User, Clock, CheckCircle, AlertCircl
 import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp, updateDoc, doc, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { toast } from "sonner";
+import { deleteDoc } from "firebase/firestore";
 
 interface HistoryStats {
   totalDonations: number;
@@ -53,12 +54,18 @@ interface Donation {
 
 export default function HistoryPage() {
   const { user, profile } = useAuth();
-  const [view, setView] = useState<"donations" | "requests">("donations");
+  const [view, setView] = useState<"donations" | "requests" | "testimonials">("donations");
   const [donations, setDonations] = useState<Donation[]>([]);
   const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [activeRequests, setActiveRequests] = useState<BloodRequest[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [userTestimonials, setUserTestimonials] = useState<any[]>([]);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingTestimonial, setEditingTestimonial] = useState<any | null>(null);
+  const [editMessage, setEditMessage] = useState("");
+  const [editRating, setEditRating] = useState(0);
+
   const [stats, setStats] = useState<HistoryStats>({
     totalDonations: 0,
     totalRequests: 0,
@@ -76,6 +83,50 @@ export default function HistoryPage() {
   });
 
   useEffect(() => {
+    if (!user || !db) return;
+
+    const testimonialsQuery = query(
+      collection(db, "testimonials"),
+      where("userId", "==", user.uid),
+      orderBy("createdAt", "desc")
+    );
+
+    const unsubscribe = onSnapshot(testimonialsQuery, (snapshot) => {
+      const data: any[] = [];
+      snapshot.forEach((docSnap) => {
+        data.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      setUserTestimonials(data);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+  const handleDeleteTestimonial = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, "testimonials", id));
+      toast.success("Testimonial deleted!");
+    } catch (err) {
+      console.error("Error deleting testimonial:", err);
+      toast.error("Failed to delete testimonial.");
+    }
+  };
+
+  const handleUpdateTestimonial = async (id: string, newMessage: string, newRating: number) => {
+    try {
+      await updateDoc(doc(db, "testimonials", id), {
+        message: newMessage,
+        rating: newRating,
+        updatedAt: serverTimestamp()
+      });
+      toast.success("Testimonial updated!");
+    } catch (err) {
+      console.error("Error updating testimonial:", err);
+      toast.error("Failed to update testimonial.");
+    }
+  };
+
+
+  useEffect(() => {
     if (profile?.role === "recipient") setView("requests");
   }, [profile?.role]);
 
@@ -91,10 +142,10 @@ export default function HistoryPage() {
 
     const unsubscribe = onSnapshot(donationsQuery, async (snapshot) => {
       const donationData: Donation[] = [];
-      
+
       for (const docSnapshot of snapshot.docs) {
         const data = docSnapshot.data();
-        
+
         // Fetch related request data
         let requestData = {};
         if (data.requestId) {
@@ -130,7 +181,7 @@ export default function HistoryPage() {
           ...requestData
         });
       }
-      
+
       setDonations(donationData);
     });
 
@@ -149,7 +200,7 @@ export default function HistoryPage() {
 
     const unsubscribe = onSnapshot(requestsQuery, (snapshot) => {
       const requestData: BloodRequest[] = [];
-      
+
       snapshot.forEach((doc) => {
         const data = doc.data();
         requestData.push({
@@ -166,7 +217,7 @@ export default function HistoryPage() {
           createdAt: data.createdAt
         });
       });
-      
+
       setRequests(requestData);
     });
 
@@ -185,7 +236,7 @@ export default function HistoryPage() {
 
     const unsubscribe = onSnapshot(activeRequestsQuery, (snapshot) => {
       const requestData: BloodRequest[] = [];
-      
+
       snapshot.forEach((doc) => {
         const data = doc.data();
         requestData.push({
@@ -202,7 +253,7 @@ export default function HistoryPage() {
           createdAt: data.createdAt
         });
       });
-      
+
       setActiveRequests(requestData);
     });
 
@@ -214,7 +265,7 @@ export default function HistoryPage() {
     const completedRequests = requests.filter(r => r.status === 'completed').length;
     const lastDonation = donations.length > 0 ? donations[0].createdAt : null;
     const lastRequest = requests.length > 0 ? requests[0].createdAt : null;
-    
+
     let lastActivity = null;
     if (lastDonation && lastRequest) {
       lastActivity = lastDonation.toDate() > lastRequest.toDate() ? lastDonation.toDate() : lastRequest.toDate();
@@ -268,7 +319,7 @@ export default function HistoryPage() {
       });
 
       toast.success("Donation recorded successfully! The recipient has been notified.");
-      
+
       // Reset form and close modal
       setDonationForm({
         requestId: '',
@@ -359,7 +410,7 @@ export default function HistoryPage() {
             {profile?.role === 'donor' ? 'Track your donations and impact' : 'Monitor your blood requests and responses'}
           </p>
         </div>
-        
+
         {profile?.role === 'donor' && (
           <Button
             onClick={() => setShowAddModal(true)}
@@ -447,31 +498,96 @@ export default function HistoryPage() {
       {/* View Toggle */}
       <section className="flex justify-center">
         <div className="inline-flex bg-gray-100 rounded-lg p-1 shadow-inner">
-          <button 
-            className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${
-              view === "donations" 
-                ? "bg-white text-red-600 shadow-sm" 
-                : "text-gray-600 hover:text-gray-900"
-            }`} 
+          <button
+            className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${view === "donations"
+              ? "bg-white text-red-600 shadow-sm"
+              : "text-gray-600 hover:text-gray-900"
+              }`}
             onClick={() => setView("donations")}
           >
             <Heart className="h-4 w-4" />
             <span>Donations</span>
           </button>
-          <button 
-            className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${
-              view === "requests" 
-                ? "bg-white text-blue-600 shadow-sm" 
-                : "text-gray-600 hover:text-gray-900"
-            }`} 
+          <button
+            className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${view === "requests"
+              ? "bg-white text-blue-600 shadow-sm"
+              : "text-gray-600 hover:text-gray-900"
+              }`}
             onClick={() => setView("requests")}
           >
             <FileText className="h-4 w-4" />
             <span>Requests</span>
           </button>
+
+          <button
+            className={`px-6 py-3 rounded-md font-medium transition-all duration-200 flex items-center space-x-2 ${view === "testimonials"
+              ? "bg-white text-purple-600 shadow-sm"
+              : "text-gray-600 hover:text-gray-900"
+              }`}
+            onClick={() => setView("testimonials")}
+          >
+            <FileText className="h-4 w-4" />
+            <span>Testimonials</span>
+          </button>
+
         </div>
       </section>
 
+      <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Testimonial</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Message</Label>
+              <Textarea
+                value={editMessage}
+                onChange={(e) => setEditMessage(e.target.value)}
+                rows={3}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Rating</Label>
+              <div className="flex items-center space-x-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <span
+                    key={star}
+                    className={`cursor-pointer text-2xl ${star <= editRating ? "text-yellow-400" : "text-gray-300"
+                      }`}
+                    onClick={() => setEditRating(star)}
+                  >
+                    ★
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex space-x-3 pt-4">
+              <Button
+                variant="outline"
+                onClick={() => setShowEditModal(false)}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={async () => {
+                  if (editingTestimonial) {
+                    await handleUpdateTestimonial(editingTestimonial.id, editMessage, editRating);
+                    setShowEditModal(false);
+                  }
+                }}
+                className="flex-1 bg-purple-600 hover:bg-purple-700 text-white"
+              >
+                Save Changes
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       {/* History Tables */}
       {view === "donations" ? (
         <Card className="border-0 shadow-xl">
@@ -548,6 +664,72 @@ export default function HistoryPage() {
             </div>
           </CardContent>
         </Card>
+      ) : view === "testimonials" ? (
+        <Card className="border-0 shadow-xl">
+          <CardHeader className="bg-gradient-to-r from-purple-50 to-pink-50 border-b">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 bg-gradient-to-r from-purple-500 to-pink-500 rounded-xl flex items-center justify-center">
+                <FileText className="h-5 w-5 text-white" />
+              </div>
+              <CardTitle className="text-xl">Your Testimonials</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="flex justify-center">
+              <div className="w-full max-w-3xl">
+                <Table>
+                  <TableHeader className="bg-gray-50">
+                    <TableRow>
+                      <TableHead className="font-semibold">Message</TableHead>
+                      <TableHead className="font-semibold">Rating</TableHead>
+                      <TableHead className="font-semibold">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {userTestimonials.map((t) => (
+                      <TableRow key={t.id} className="hover:bg-gray-50">
+                        <TableCell>
+                          <span className="text-gray-700">{t.message}</span>
+                        </TableCell>
+                        <TableCell>{"★".repeat(t.rating || 0)}</TableCell>
+                        <TableCell className="space-x-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingTestimonial(t);
+                              setEditMessage(t.message);
+                              setEditRating(t.rating);
+                              setShowEditModal(true);
+                            }}
+                          >
+                            Update
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => handleDeleteTestimonial(t.id)}
+                          >
+                            Delete
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {userTestimonials.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={3} className="text-center py-8 text-gray-500">
+                          No testimonials yet. Share your experience from the homepage!
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+
       ) : (
         <Card className="border-0 shadow-xl">
           <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b">
@@ -639,11 +821,11 @@ export default function HistoryPage() {
           <DialogHeader>
             <DialogTitle>Record New Donation</DialogTitle>
           </DialogHeader>
-          
+
           <div className="space-y-4">
             <div className="space-y-2">
               <Label>Select Blood Request</Label>
-              <Select value={donationForm.requestId} onValueChange={(v) => setDonationForm({...donationForm, requestId: v})}>
+              <Select value={donationForm.requestId} onValueChange={(v) => setDonationForm({ ...donationForm, requestId: v })}>
                 <SelectTrigger>
                   <SelectValue placeholder="Choose a request to fulfill" />
                 </SelectTrigger>
@@ -667,7 +849,7 @@ export default function HistoryPage() {
               <Input
                 type="date"
                 value={donationForm.donationDate}
-                onChange={(e) => setDonationForm({...donationForm, donationDate: e.target.value})}
+                onChange={(e) => setDonationForm({ ...donationForm, donationDate: e.target.value })}
               />
             </div>
 
@@ -675,7 +857,7 @@ export default function HistoryPage() {
               <Label>Hospital/Center Name</Label>
               <Input
                 value={donationForm.hospitalName}
-                onChange={(e) => setDonationForm({...donationForm, hospitalName: e.target.value})}
+                onChange={(e) => setDonationForm({ ...donationForm, hospitalName: e.target.value })}
                 placeholder="Enter hospital name"
               />
             </div>
@@ -684,7 +866,7 @@ export default function HistoryPage() {
               <Label>Additional Notes (Optional)</Label>
               <Textarea
                 value={donationForm.notes}
-                onChange={(e) => setDonationForm({...donationForm, notes: e.target.value})}
+                onChange={(e) => setDonationForm({ ...donationForm, notes: e.target.value })}
                 placeholder="Any additional information..."
                 rows={3}
               />
@@ -720,7 +902,7 @@ export default function HistoryPage() {
             <h3 className="text-2xl font-bold text-gray-900">Your Life-Saving Impact</h3>
             <p className="text-gray-700 leading-relaxed max-w-2xl mx-auto">
               Through your {stats.totalDonations} donation{stats.totalDonations !== 1 ? 's' : ''}, you've potentially helped save up to{' '}
-              <span className="font-bold text-red-600">{stats.livesImpacted} lives</span>. Each donation can be separated into 
+              <span className="font-bold text-red-600">{stats.livesImpacted} lives</span>. Each donation can be separated into
               different components (red cells, plasma, platelets) to help multiple patients.
             </p>
             <div className="text-sm text-gray-500 mt-4">

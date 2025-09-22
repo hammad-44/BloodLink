@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import SearchDonors from "@/components/SearchDonors";
 import DonorCard from "@/components/DonorCard";
 import { mockUsers, mockRequests } from "@/lib/mock";
-import DashboardPanel from "@/components/DashboardPanel";
 import ChatWindow from "@/components/ChatWindow";
 import { useAuth } from "@/context/AuthContext";
 import { UserProfile } from "@/context/AuthContext";
@@ -14,6 +13,7 @@ import { ref, query, orderByChild, equalTo, onValue } from "firebase/database";
 import { collection, query as firestoreQuery, where, limit, getDocs } from "firebase/firestore";
 import { rtdb, db } from "@/lib/firebase";
 import { useNavigate } from "react-router-dom";
+import { addDoc, serverTimestamp } from "firebase/firestore";
 
 interface Request {
   id: string;
@@ -38,49 +38,117 @@ export default function Index() {
   const [chatWith, setChatWith] = useState<UserProfile | null>(null);
   const [urgentRequests, setUrgentRequests] = useState<Request[]>([]);
   const [featuredDonors, setFeaturedDonors] = useState<UserProfile[]>([]);
+  const [donorCount, setDonorCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [testimonials, setTestimonials] = useState<any[]>([]);
+  const [newTestimonial, setNewTestimonial] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [rating, setRating] = useState<number>(0);
 
   // Fetch urgent requests from RTDB
   useEffect(() => {
-    const requestsRef = ref(rtdb, "bloodRequests");
-    const urgentQuery = query(
-      requestsRef,
-      orderByChild("urgencyLevel"),
-      equalTo("critical")
+    const bloodRequestsRef = ref(rtdb, "bloodRequests");
+    const activeRequestsQuery = query(
+      bloodRequestsRef,
+      orderByChild("status"),
+      equalTo("active")
     );
-
-    const unsubscribe = onValue(urgentQuery, (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const parsed = Object.entries(data).map(([id, value]: any) => ({
-          id,
-          patientName: value.patientName ?? "Unknown",
-          bloodGroup: value.bloodGroup ?? "-",
-          city: value.city ?? "N/A",
-          status: value.status ?? "active",
-          urgencyLevel: value.urgencyLevel ?? "normal",
-          hospitalName: value.hospitalName ?? "",
-          phone: value.phone ?? "",
-          requesterName: value.requesterName ?? "",
-          additionalNotes: value.additionalNotes ?? "",
-          requiredDate: value.requiredDate ?? "",
-          createdAt: value.createdAt ?? Date.now(),
-        }));
-        setUrgentRequests(parsed);
-      } else {
-        setUrgentRequests([]);
-      }
+onValue(activeRequestsQuery, (snapshot) => {
+  const activeRequests = [];
+  snapshot.forEach((childSnapshot) => {
+    activeRequests.push({
+      id: childSnapshot.key, // Get the unique key for the request
+      ...childSnapshot.val(), // Get the data for the request
     });
+  });
 
-    return () => unsubscribe();
+  // Step 3: Use JavaScript's `.filter()` method to get only the critical requests.
+  const criticalActiveRequests = activeRequests.filter(
+    (request) => request.urgencyLevel === "critical"
+  );
+
+  console.log("Found the following critical and active requests:", criticalActiveRequests);
+setUrgentRequests(criticalActiveRequests)
+});
   }, []);
+
+
+  const loadTestimonials = async () => {
+    try {
+      const snapshot = await getDocs(collection(db, "testimonials"));
+      let results: any[] = [];
+
+      for (const docSnap of snapshot.docs) {
+        const testimonial = docSnap.data();
+        testimonial.id = docSnap.id;
+
+        // fetch linked user info
+        const userDoc = await getDocs(
+          firestoreQuery(collection(db, "users"), where("uid", "==", testimonial.userId))
+        );
+        let userInfo = null;
+        userDoc.forEach((u) => (userInfo = u.data()));
+
+        results.push({ ...testimonial, user: userInfo });
+      }
+
+      // ✅ Sort by createdAt (latest first) & limit to 4
+      results = results
+        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
+        .slice(0, 4);
+
+      setTestimonials(results);
+    } catch (err) {
+      console.error("Error fetching testimonials:", err);
+    }
+  };
+
+
+  // Fetch testimonials from Firestore
+  useEffect(() => {
+    loadTestimonials();
+  }, []);
+
+  const handleAddTestimonial = async () => {
+    if (!user || !profile) {
+      toast.error("You must be logged in to post a testimonial.");
+      return;
+    }
+    if (!newTestimonial.trim() || rating === 0) {
+      toast.error("Please write something and select a rating.");
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await addDoc(collection(db, "testimonials"), {
+        userId: user.uid,
+        message: newTestimonial.trim(),
+        rating,
+        createdAt: serverTimestamp(),
+      });
+
+      toast.success("Testimonial added!");
+      setNewTestimonial("");
+      setRating(0);
+      // re-fetch
+      loadTestimonials();
+    } catch (err) {
+      console.error("Error adding testimonial:", err);
+      toast.error("Failed to add testimonial.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+
 
   // Fetch featured donors from Firestore
   useEffect(() => {
     const fetchFeaturedDonors = async () => {
       try {
         setLoading(true);
-        
+
         // Query Firestore for donors
         const usersRef = collection(db, "users");
         const donorsQuery = firestoreQuery(
@@ -88,10 +156,10 @@ export default function Index() {
           where("role", "==", "donor"),
           limit(3)
         );
-        
+
         const snapshot = await getDocs(donorsQuery);
         const donors: UserProfile[] = [];
-        
+
         snapshot.forEach((doc) => {
           const data = doc.data();
           donors.push({
@@ -107,7 +175,7 @@ export default function Index() {
             updatedAt: data.updatedAt || Date.now(),
           } as UserProfile);
         });
-        
+
         setFeaturedDonors(donors);
       } catch (error) {
         console.error("Error fetching donors:", error);
@@ -120,6 +188,19 @@ export default function Index() {
     };
 
     fetchFeaturedDonors();
+  }, []);
+  useEffect(() => {
+    const fetchDonorCount = async () => {
+      try {
+        const q = firestoreQuery(collection(db, "users"), where("role", "==", "donor"));
+        const snapshot = await getDocs(q);
+        setDonorCount(snapshot.size);
+      } catch (err) {
+        console.error("Error fetching donor count:", err);
+      }
+    };
+
+    fetchDonorCount();
   }, []);
 
   return (
@@ -170,7 +251,7 @@ export default function Index() {
             {/* Stats Row */}
             <div className="mt-10 grid grid-cols-3 gap-6 animate-fade-in delay-700">
               <div className="text-center">
-                <div className="text-2xl font-bold text-rose-600">1000+</div>
+                <div className="text-2xl font-bold text-rose-600">  {donorCount > 0 ? donorCount : "—"}</div>
                 <div className="text-sm text-gray-500">Active Donors</div>
               </div>
               <div className="text-center">
@@ -227,45 +308,15 @@ export default function Index() {
           </div>
         </div>
       </section>
-      
+
       {/* Use featured donors for map */}
       <Map3D donors={featuredDonors} />
 
-      <section className="py-12 bg-white border-b">
-        <div className="container">
-          <div className="text-center mb-8">
-            <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Trusted by healthcare organizations</h2>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 items-center justify-center opacity-60">
-            <div className="flex items-center justify-center space-x-2 transform hover:scale-110 transition-transform">
-              <div className="w-8 h-8 bg-red-500 rounded"></div>
-              <span className="font-semibold text-gray-600">RedCross</span>
-            </div>
-            <div className="flex items-center justify-center space-x-2 transform hover:scale-110 transition-transform">
-              <div className="w-8 h-8 bg-blue-500 rounded-full"></div>
-              <span className="font-semibold text-gray-600">MedConnect</span>
-            </div>
-            <div className="flex items-center justify-center space-x-2 transform hover:scale-110 transition-transform">
-              <div className="w-8 h-8 bg-green-500 rounded"></div>
-              <span className="font-semibold text-gray-600">HealthNet</span>
-            </div>
-            <div className="flex items-center justify-center space-x-2 transform hover:scale-110 transition-transform">
-              <div className="w-8 h-8 bg-purple-500 rounded-full"></div>
-              <span className="font-semibold text-gray-600">CareLink</span>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <main className="container py-8 space-y-16">
         <section id="search" className="space-y-6">
           <div className="text-center space-y-4">
-            <h2 className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-rose-600 to-red-600 bg-clip-text text-transparent">
-              Find Your Match
-            </h2>
-            <p className="text-gray-600 max-w-2xl mx-auto">
-              Search through our verified donor database and connect instantly with compatible donors in your area.
-            </p>
+
           </div>
           <SearchDonors onOpenChat={(d) => {
             if (profile?.role && profile.role !== "recipient") return alert("Only recipients can start chats with donors.");
@@ -389,42 +440,70 @@ export default function Index() {
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-8 px-8">
-            <div className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
-              <div className="flex items-center space-x-4 mb-4">
-                <div className="w-12 h-12 bg-rose-500 rounded-full flex items-center justify-center">
-                  <span className="text-white font-bold">S</span>
-                </div>
-                <div>
-                  <div className="font-semibold">Sarah M.</div>
-                  <div className="text-sm text-gray-500">Recipient</div>
-                </div>
+          {/* Add testimonial form for logged-in users */}
+          {user && (
+            <div className="max-w-2xl mx-auto mb-8">
+              <textarea
+                className="w-full border rounded-xl p-4 text-gray-700 focus:ring-2 focus:ring-rose-400"
+                rows={3}
+                placeholder="Share your experience..."
+                value={newTestimonial}
+                onChange={(e) => setNewTestimonial(e.target.value)}
+              />
+              <div className="flex items-center space-x-2 mt-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <span
+                    key={star}
+                    className={`cursor-pointer text-2xl ${star <= rating ? "text-yellow-400" : "text-gray-300"}`}
+                    onClick={() => setRating(star)}
+                  >
+                    ★
+                  </span>
+                ))}
               </div>
-              <p className="text-gray-700 italic">
-                "When my daughter needed emergency surgery, BloodLink helped us find 3 compatible donors within an hour. The platform saved her life."
-              </p>
-              <div className="mt-4 flex text-yellow-400">
-                ⭐⭐⭐⭐⭐
-              </div>
-            </div>
 
-            <div className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
-              <div className="flex items-center space-x-4 mb-4">
-                <div className="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center">
-                  <span className="text-white font-bold">M</span>
-                </div>
-                <div>
-                  <div className="font-semibold">Dr. Mike R.</div>
-                  <div className="text-sm text-gray-500">Donor</div>
-                </div>
-              </div>
-              <p className="text-gray-700 italic">
-                "As a regular donor, this app makes it so easy to help people in need. The real-time notifications and chat feature are game-changers."
-              </p>
-              <div className="mt-4 flex text-yellow-400">
-                ⭐⭐⭐⭐⭐
-              </div>
+              <Button
+                className="mt-3 bg-gradient-to-r from-rose-500 to-red-500 text-white"
+                onClick={handleAddTestimonial}
+                disabled={submitting}
+              >
+                {submitting ? "Submitting..." : "Post Testimonial"}
+              </Button>
             </div>
+          )}
+
+          {/* Testimonials list */}
+          <div className="grid md:grid-cols-2 gap-8 px-8">
+            {testimonials.length > 0 ? (
+              testimonials.map((t) => (
+                <div key={t.id} className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
+                  <div className="flex items-center space-x-4 mb-4">
+                    <div className="w-12 h-12 bg-rose-500 rounded-full flex items-center justify-center">
+                      <span className="text-white font-bold">
+                        {t.user?.name?.charAt(0) || "U"}
+                      </span>
+                    </div>
+                    <div>
+                      <div className="font-semibold">{t.user?.name || "Unknown User"}</div>
+                      <div className="text-sm text-gray-500 capitalize">{t.user?.role || "user"}</div>
+                    </div>
+                  </div>
+                  <p className="text-gray-700 italic">"{t.message}"</p>
+                  <div className="mt-4 flex">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <span
+                        key={star}
+                        className={`text-2xl ${star <= (t.rating || 0) ? "text-yellow-400" : "text-gray-300"}`}
+                      >
+                        ★
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="flex text-center text-gray-500">No testimonials yet. Be the first to share your story!</div>
+            )}
           </div>
         </section>
 
@@ -434,7 +513,7 @@ export default function Index() {
             <h3 className="text-2xl md:text-3xl font-bold">Meet Our Heroes</h3>
             <p className="text-gray-600">These amazing donors are ready to help save lives in their communities.</p>
           </div>
-          
+
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[1, 2, 3].map((i) => (
@@ -447,18 +526,18 @@ export default function Index() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {featuredDonors.map((d) => (
                 <div key={d.uid} className="transform hover:scale-105 transition-transform duration-300">
-                  <DonorCard 
-                    donor={d} 
+                  <DonorCard
+                    donor={d}
                     onChat={() => {
                       if (profile?.role !== "recipient") {
                         return alert("Only recipients can start chats with donors.");
                       }
                       setChatWith(d);
-                    }} 
+                    }}
                     onViewMap={() => {
                       // Scroll to map section
                       document.querySelector('section')?.scrollIntoView({ behavior: 'smooth' });
-                    }} 
+                    }}
                   />
                 </div>
               ))}
@@ -468,10 +547,10 @@ export default function Index() {
               <p className="text-gray-500">No featured donors available at the moment.</p>
             </div>
           )}
-          
+
           {/* View All Donors Button */}
           <div className="text-center pt-8">
-            <Button 
+            <Button
               size="lg"
               onClick={() => navigate("/donors")}
               className="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold px-8 py-3 rounded-lg transition-all duration-300 transform hover:scale-105"

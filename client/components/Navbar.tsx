@@ -5,11 +5,15 @@ import { useState } from "react";
 import { Home, Info, Search, Heart, MessageCircle, History, Settings, User } from "lucide-react";
 import { LogOut } from "lucide-react";
 import { Menu, X } from "lucide-react";
+
 export default function Navbar() {
   const { user, profile, logout } = useAuth();
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const isLoggedIn = !!user;
+
+  // Determine if donors page should be shown
+  const shouldShowDonorsPage = !isLoggedIn || (profile?.role !== "donor");
 
   const navItem = (to: string, label: string, icon?: React.ReactNode) => (
     <NavLink
@@ -44,7 +48,7 @@ export default function Navbar() {
         <nav className="hidden md:flex items-center gap-2">
           {navItem("/", "Home", <Home className="h-4 w-4" />)}
           {navItem("/about", "About", <Info className="h-4 w-4" />)}
-          {navItem("/donors", "Find Donors", <Search className="h-4 w-4" />)}
+          {shouldShowDonorsPage && navItem("/donors", "Find Donors", <Search className="h-4 w-4" />)}
           {navItem("/request", "Request Blood", <Heart className="h-4 w-4" />)}
           {isLoggedIn && navItem("/chat", "Messages", <MessageCircle className="h-4 w-4" />)}
           {isLoggedIn && navItem("/history", "History", <History className="h-4 w-4" />)}
@@ -76,7 +80,6 @@ export default function Navbar() {
               <Button asChild variant="outline" size="sm" className="border-2 border-rose-200 text-rose-600">
                 <Link to="/auth">Login</Link>
               </Button>
-
             </>
           )}
 
@@ -95,7 +98,7 @@ export default function Navbar() {
         <div className="md:hidden bg-white border-t shadow-lg p-4 space-y-2">
           {navItem("/", "Home")}
           {navItem("/about", "About")}
-          {navItem("/donors", "Find Donors", <Search className="h-4 w-4" />)}
+          {shouldShowDonorsPage && navItem("/donors", "Find Donors", <Search className="h-4 w-4" />)}
           {navItem("/request", "Request Blood", <Heart className="h-4 w-4" />)}
           {isLoggedIn && navItem("/chat", "Messages", <MessageCircle className="h-4 w-4" />)}
           {isLoggedIn && navItem("/history", "History", <History className="h-4 w-4" />)}

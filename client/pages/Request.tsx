@@ -78,6 +78,9 @@ export default function RequestPage() {
     lng: ''
   });
 
+  // Determine if user can see the request form
+  const canSeeRequestForm = !user || (profile?.role !== "donor");
+
   // Fetch community requests from Firestore
   useEffect(() => {
     if (!db) {
@@ -212,7 +215,7 @@ export default function RequestPage() {
   };
 
   const saveRequest = async () => {
-    if (!user || !blood || !city || !requestForm.patientName) {
+    if (!blood || !city || !requestForm.patientName) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -251,8 +254,8 @@ export default function RequestPage() {
         additionalNotes: requestForm.additionalNotes,
         lat: latValue,
         lng: lngValue,
-        requesterId: user.uid,
-        requesterName: profile?.name || user.email || "Anonymous",
+        requesterId: user?.uid || "anonymous",
+        requesterName: profile?.name || user?.email || "Anonymous User",
         status: "active",
       };
       
@@ -314,224 +317,249 @@ export default function RequestPage() {
           Request <span className="bg-gradient-to-r from-red-600 to-rose-600 bg-clip-text text-transparent">Blood Donation</span>
         </h1>
         <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-          Submit your blood requirement details and we'll instantly connect you with compatible donors in your area.
+          {canSeeRequestForm 
+            ? "Submit your blood requirement details and we'll instantly connect you with compatible donors in your area."
+            : "Browse recent blood requests from recipients in your area and help save lives."
+          }
         </p>
       </section>
 
-      {/* Request Form */}
-      <section className="bg-white rounded-3xl border shadow-xl p-8 md:p-12">
-        <div className="flex items-center space-x-3 mb-8">
-          <div className="w-12 h-12 bg-gradient-to-r from-red-500 to-rose-500 rounded-2xl flex items-center justify-center">
-            <FileText className="h-6 w-6 text-white" />
+      {canSeeRequestForm ? (
+        <section className="bg-white rounded-3xl border shadow-xl p-8 md:p-12">
+          <div className="flex items-center space-x-3 mb-8">
+            <div className="w-12 h-12 bg-gradient-to-r from-red-500 to-rose-500 rounded-2xl flex items-center justify-center">
+              <FileText className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900">Blood Request Details</h2>
+              <p className="text-gray-600">Provide accurate information to help us find the best matches</p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">Blood Request Details</h2>
-            <p className="text-gray-600">Provide accurate information to help us find the best matches</p>
-          </div>
-        </div>
 
-        <div className="grid md:grid-cols-2 gap-8">
-          {/* Left Column - Basic Info */}
-          <div className="space-y-6">
-            <div className="space-y-4">
-              <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
-                <User className="h-5 w-5 text-blue-500" />
-                <span>Patient Information</span>
-              </h3>
+          <div className="grid md:grid-cols-2 gap-8">
+            {/* Left Column - Basic Info */}
+            <div className="space-y-6">
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
+                  <User className="h-5 w-5 text-blue-500" />
+                  <span>Patient Information</span>
+                </h3>
 
-              <div className="space-y-2">
-                <Label className="text-sm font-semibold text-gray-700">Patient Name *</Label>
-                <Input
-                  value={requestForm.patientName}
-                  onChange={(e) => setRequestForm({ ...requestForm, patientName: e.target.value })}
-                  placeholder="Full name of patient"
-                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-gray-700">Blood Group *</Label>
-                  <Select onValueChange={(v) => setBlood(v as BloodGroup)} value={blood as string}>
+                  <Label className="text-sm font-semibold text-gray-700">Patient Name *</Label>
+                  <Input
+                    value={requestForm.patientName}
+                    onChange={(e) => setRequestForm({ ...requestForm, patientName: e.target.value })}
+                    placeholder="Full name of patient"
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label className="text-sm font-semibold text-gray-700">Blood Group *</Label>
+                    <Select onValueChange={(v) => setBlood(v as BloodGroup)} value={blood as string}>
+                      <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
+                        <SelectValue placeholder="Select blood type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {bloodGroups.map((b) => (
+                          <SelectItem key={b} value={b} className="font-bold text-red-600">{b}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-sm font-semibold text-gray-700">Urgency Level *</Label>
+                    <Select
+                      value={requestForm.urgencyLevel}
+                      onValueChange={(v) => setRequestForm({ ...requestForm, urgencyLevel: v as any })}
+                    >
+                      <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="normal">🟢 Normal</SelectItem>
+                        <SelectItem value="urgent">🟡 Urgent</SelectItem>
+                        <SelectItem value="critical">🔴 Critical</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+                    <Phone className="h-4 w-4 text-green-500" />
+                    <span>Contact Number *</span>
+                  </Label>
+                  <Input
+                    value={requestForm.phone}
+                    onChange={(e) => setRequestForm({ ...requestForm, phone: e.target.value })}
+                    placeholder="+92 300 1234567"
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column - Location & Hospital */}
+            <div className="space-y-6">
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
+                  <MapPin className="h-5 w-5 text-green-500" />
+                  <span>Location & Hospital</span>
+                </h3>
+
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-gray-700">City *</Label>
+                  <Select value={city} onValueChange={(v) => setCity(v)}>
                     <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
-                      <SelectValue placeholder="Select blood type" />
+                      <SelectValue placeholder="Select your city" />
                     </SelectTrigger>
-                    <SelectContent>
-                      {bloodGroups.map((b) => (
-                        <SelectItem key={b} value={b} className="font-bold text-red-600">{b}</SelectItem>
+                    <SelectContent className="max-h-60">
+                      {pkCities.map((c) => (
+                        <SelectItem key={c} value={c}>{c}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-gray-700">Urgency Level *</Label>
-                  <Select
-                    value={requestForm.urgencyLevel}
-                    onValueChange={(v) => setRequestForm({ ...requestForm, urgencyLevel: v as any })}
+                  <Label className="text-sm font-semibold text-gray-700">Hospital/Center Name</Label>
+                  <Input
+                    value={requestForm.hospitalName}
+                    onChange={(e) => setRequestForm({ ...requestForm, hospitalName: e.target.value })}
+                    placeholder="e.g. Shaukat Khanum Hospital"
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+                    <Calendar className="h-4 w-4 text-purple-500" />
+                    <span>Required Date</span>
+                  </Label>
+                  <Input
+                    type="date"
+                    value={requestForm.requiredDate}
+                    onChange={(e) => setRequestForm({ ...requestForm, requiredDate: e.target.value })}
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                    min={new Date().toISOString().split('T')[0]}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-gray-700">Coordinates (Optional)</Label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Input
+                      type="number"
+                      placeholder="Latitude"
+                      value={requestForm.lat}
+                      onChange={(e) => setRequestForm({ ...requestForm, lat: e.target.value })}
+                      className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                    />
+                    <Input
+                      type="number"
+                      placeholder="Longitude"
+                      value={requestForm.lng}
+                      onChange={(e) => setRequestForm({ ...requestForm, lng: e.target.value })}
+                      className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleUseMyLocation}
+                    className="mt-2 w-full bg-red-500 hover:bg-red-800 text-white rounded-lg"
                   >
-                    <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="normal">🟢 Normal</SelectItem>
-                      <SelectItem value="urgent">🟡 Urgent</SelectItem>
-                      <SelectItem value="critical">🔴 Critical</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    Use My Current Location
+                  </Button>
+                  <p className="text-xs text-gray-500">Helps donors find exact location</p>
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
-                  <Phone className="h-4 w-4 text-green-500" />
-                  <span>Contact Number *</span>
-                </Label>
-                <Input
-                  value={requestForm.phone}
-                  onChange={(e) => setRequestForm({ ...requestForm, phone: e.target.value })}
-                  placeholder="+92 300 1234567"
-                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                />
               </div>
             </div>
           </div>
 
-          {/* Right Column - Location & Hospital */}
-          <div className="space-y-6">
-            <div className="space-y-4">
-              <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
-                <MapPin className="h-5 w-5 text-green-500" />
-                <span>Location & Hospital</span>
-              </h3>
-
-              <div className="space-y-2">
-                <Label className="text-sm font-semibold text-gray-700">City *</Label>
-                <Select value={city} onValueChange={(v) => setCity(v)}>
-                  <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
-                    <SelectValue placeholder="Select your city" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-60">
-                    {pkCities.map((c) => (
-                      <SelectItem key={c} value={c}>{c}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-sm font-semibold text-gray-700">Hospital/Center Name</Label>
-                <Input
-                  value={requestForm.hospitalName}
-                  onChange={(e) => setRequestForm({ ...requestForm, hospitalName: e.target.value })}
-                  placeholder="e.g. Shaukat Khanum Hospital"
-                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
-                  <Calendar className="h-4 w-4 text-purple-500" />
-                  <span>Required Date</span>
-                </Label>
-                <Input
-                  type="date"
-                  value={requestForm.requiredDate}
-                  onChange={(e) => setRequestForm({ ...requestForm, requiredDate: e.target.value })}
-                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                  min={new Date().toISOString().split('T')[0]}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-sm font-semibold text-gray-700">Coordinates (Optional)</Label>
-                <div className="grid grid-cols-2 gap-3">
-                  <Input
-                    type="number"
-                    placeholder="Latitude"
-                    value={requestForm.lat}
-                    onChange={(e) => setRequestForm({ ...requestForm, lat: e.target.value })}
-                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                  />
-                  <Input
-                    type="number"
-                    placeholder="Longitude"
-                    value={requestForm.lng}
-                    onChange={(e) => setRequestForm({ ...requestForm, lng: e.target.value })}
-                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  onClick={handleUseMyLocation}
-                  className="mt-2 w-full bg-red-500 hover:bg-red-800 text-white rounded-lg"
-                >
-                  Use My Current Location
-                </Button>
-                <p className="text-xs text-gray-500">Helps donors find exact location</p>
-              </div>
+          {/* Additional Notes */}
+          <div className="mt-8 space-y-4">
+            <h3 className="text-lg font-semibold text-gray-800">Additional Information</h3>
+            <div className="space-y-2">
+              <Label className="text-sm font-semibold text-gray-700">Special Notes or Medical Requirements</Label>
+              <Textarea
+                value={requestForm.additionalNotes}
+                onChange={(e) => setRequestForm({ ...requestForm, additionalNotes: e.target.value })}
+                placeholder="Any special requirements, medical conditions, or additional information..."
+                rows={4}
+                className="border-2 border-gray-200 focus:border-red-300 rounded-lg resize-none"
+              />
             </div>
           </div>
-        </div>
 
-        {/* Additional Notes */}
-        <div className="mt-8 space-y-4">
-          <h3 className="text-lg font-semibold text-gray-800">Additional Information</h3>
-          <div className="space-y-2">
-            <Label className="text-sm font-semibold text-gray-700">Special Notes or Medical Requirements</Label>
-            <Textarea
-              value={requestForm.additionalNotes}
-              onChange={(e) => setRequestForm({ ...requestForm, additionalNotes: e.target.value })}
-              placeholder="Any special requirements, medical conditions, or additional information..."
-              rows={4}
-              className="border-2 border-gray-200 focus:border-red-300 rounded-lg resize-none"
-            />
+          {/* Action Buttons */}
+          <div className="mt-8 flex flex-col sm:flex-row gap-4">
+            <Button
+              onClick={saveRequest}
+              disabled={saveLoading || !blood || !city || !requestForm.patientName}
+              className="flex-1 bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50"
+            >
+              {saveLoading ? (
+                <div className="flex items-center justify-center space-x-2">
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  <span>Saving Request...</span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center space-x-2">
+                  <Heart className="h-5 w-5" />
+                  <span>Save & Notify Donors</span>
+                </div>
+              )}
+            </Button>
+
+            <Button
+              onClick={handleSearch}
+              disabled={loading || (!blood && !city)}
+              variant="outline"
+              className="flex-1 border-2 border-red-200 text-red-600 hover:bg-red-50 font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105"
+            >
+              {loading ? (
+                <div className="flex items-center justify-center space-x-2">
+                  <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
+                  <span>Searching...</span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center space-x-2">
+                  <Search className="h-5 w-5" />
+                  <span>Search Donors</span>
+                </div>
+              )}
+            </Button>
           </div>
-        </div>
+        </section>
+      ) : (
+        <section className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-3xl border border-blue-200 shadow-xl p-8 md:p-12 text-center">
+          <div className="max-w-2xl mx-auto">
+            <div className="w-20 h-20 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-3xl flex items-center justify-center mx-auto mb-6">
+              <Heart className="h-10 w-10 text-white" />
+            </div>
+            <h2 className="text-2xl font-bold text-gray-900 mb-4">Thank You for Being a Donor!</h2>
+            <p className="text-lg text-gray-700 mb-6">
+              As a blood donor, you're already helping save lives. Below you can see recent blood requests from recipients in your area.
+              Feel free to contact them directly if you can help.
+            </p>
+            <div className="flex justify-center space-x-4">
+              <Button className="bg-blue-500 hover:bg-blue-600 text-white">
+                Update Donation Availability
+              </Button>
+              <Button variant="outline" className="border-blue-300 text-blue-600">
+                View Donation History
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
 
-        {/* Action Buttons */}
-        <div className="mt-8 flex flex-col sm:flex-row gap-4">
-          <Button
-            onClick={saveRequest}
-            disabled={saveLoading || !blood || !city || !requestForm.patientName}
-            className="flex-1 bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50"
-          >
-            {saveLoading ? (
-              <div className="flex items-center justify-center space-x-2">
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                <span>Saving Request...</span>
-              </div>
-            ) : (
-              <div className="flex items-center justify-center space-x-2">
-                <Heart className="h-5 w-5" />
-                <span>Save & Notify Donors</span>
-              </div>
-            )}
-          </Button>
-
-          <Button
-            onClick={handleSearch}
-            disabled={loading || (!blood && !city)}
-            variant="outline"
-            className="flex-1 border-2 border-red-200 text-red-600 hover:bg-red-50 font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105"
-          >
-            {loading ? (
-              <div className="flex items-center justify-center space-x-2">
-                <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
-                <span>Searching...</span>
-              </div>
-            ) : (
-              <div className="flex items-center justify-center space-x-2">
-                <Search className="h-5 w-5" />
-                <span>Search Donors</span>
-              </div>
-            )}
-          </Button>
-        </div>
-      </section>
-
-      {/* Search Results */}
-      {submitted && (
+      {/* Search Results - Only shown to non-donors */}
+      {canSeeRequestForm && submitted && (
         <div className="space-y-8">
           <section className="space-y-6">
             <div className="text-center space-y-4">
@@ -572,11 +600,18 @@ export default function RequestPage() {
         </div>
       )}
 
-      {/* Recent Community Requests - Updated to use Firestore */}
+      {/* Recent Community Requests - Always visible to all users */}
       <section className="space-y-6">
         <div className="text-center space-y-4">
-          <h2 className="text-2xl font-bold text-gray-900">Recent Community Requests</h2>
-          <p className="text-gray-600">Help others in your community by checking these urgent requests</p>
+          <h2 className="text-2xl font-bold text-gray-900">
+            {canSeeRequestForm ? "Recent Community Requests" : "Blood Requests in Your Area"}
+          </h2>
+          <p className="text-gray-600">
+            {canSeeRequestForm 
+              ? "Help others in your community by checking these urgent requests"
+              : "These recipients are urgently seeking blood donors like you"
+            }
+          </p>
         </div>
         
         {requestsLoading ? (
@@ -670,7 +705,7 @@ export default function RequestPage() {
         )}
       </section>
 
-      {/* Safety Guidelines */}
+      {/* Safety Guidelines - Always visible */}
       <section className="space-y-6">
         <h2 className="text-2xl font-bold text-center text-gray-900">Important Guidelines</h2>
         <div className="grid md:grid-cols-3 gap-8">
