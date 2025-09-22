@@ -149,72 +149,101 @@ export default function DashboardPanel() {
         </div>
 
         {/* Contact Information Section */}
-        <div className="space-y-6">
-          <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 bg-gradient-to-r from-green-500 to-emerald-500 rounded-lg flex items-center justify-center">
-              <Phone className="h-4 w-4 text-white" />
-            </div>
-            <h3 className="text-lg font-semibold text-gray-800">Contact & Location</h3>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <Label className="text-sm font-semibold text-gray-700">City</Label>
-              <Input 
-                value={form.city || ""} 
-                onChange={(e) => setForm({ ...form, city: e.target.value })} 
-                placeholder="e.g. Lahore, Karachi, Islamabad"
-                className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
-              />
-            </div>
-            
-            <div className="space-y-2">
-              <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
-                <Phone className="h-4 w-4 text-blue-500" />
-                <span>Phone Number</span>
-              </Label>
-              <Input 
-                value={form.phone || ""} 
-                onChange={(e) => setForm({ ...form, phone: e.target.value })} 
-                placeholder="+92 300 1234567"
-                className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
-              />
-            </div>
-          </div>
-          
-          <div className="space-y-2">
-            <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
-              <MapPin className="h-4 w-4 text-purple-500" />
-              <span>Location Coordinates (Optional)</span>
-            </Label>
-            <div className="grid grid-cols-2 gap-3">
-              <Input 
-                type="number" 
-                placeholder="Latitude" 
-                value={form.lat ?? ""} 
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setForm({ ...form, lat: v === "" ? undefined : Number(v) });
-                }}
-                className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
-              />
-              <Input 
-                type="number" 
-                placeholder="Longitude" 
-                value={form.lng ?? ""} 
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setForm({ ...form, lng: v === "" ? undefined : Number(v) });
-                }}
-                className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
-              />
-            </div>
-            <p className="text-xs text-gray-500 flex items-center space-x-1">
-              <MapPin className="h-3 w-3" />
-              <span>Used for mapping and finding nearby donors/recipients</span>
-            </p>
-          </div>
-        </div>
+      {/* Contact Information Section */}
+<div className="space-y-6">
+  <div className="flex items-center space-x-3">
+    <div className="w-8 h-8 bg-gradient-to-r from-green-500 to-emerald-500 rounded-lg flex items-center justify-center">
+      <Phone className="h-4 w-4 text-white" />
+    </div>
+    <h3 className="text-lg font-semibold text-gray-800">Contact & Location</h3>
+  </div>
+  
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div className="space-y-2">
+      <Label className="text-sm font-semibold text-gray-700">City</Label>
+      <Input 
+        value={form.city || ""} 
+        onChange={(e) => setForm({ ...form, city: e.target.value })} 
+        placeholder="e.g. Lahore, Karachi, Islamabad"
+        className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
+      />
+    </div>
+    
+    <div className="space-y-2">
+      <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+        <Phone className="h-4 w-4 text-blue-500" />
+        <span>Phone Number</span>
+      </Label>
+      <Input 
+        value={form.phone || ""} 
+        onChange={(e) => setForm({ ...form, phone: e.target.value })} 
+        placeholder="+92 300 1234567"
+        className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
+      />
+    </div>
+  </div>
+  
+  <div className="space-y-2">
+    <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+      <MapPin className="h-4 w-4 text-purple-500" />
+      <span>Location Coordinates (Optional)</span>
+    </Label>
+    <div className="grid grid-cols-2 gap-3">
+      <Input 
+        type="number" 
+        placeholder="Latitude" 
+        value={form.lat ?? ""} 
+        onChange={(e) => {
+          const v = e.target.value;
+          setForm({ ...form, lat: v === "" ? undefined : Number(v) });
+        }}
+        className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
+      />
+      <Input 
+        type="number" 
+        placeholder="Longitude" 
+        value={form.lng ?? ""} 
+        onChange={(e) => {
+          const v = e.target.value;
+          setForm({ ...form, lng: v === "" ? undefined : Number(v) });
+        }}
+        className="border-2 border-gray-200 focus:border-rose-300 rounded-lg"
+      />
+    </div>
+
+    {/* Get Current Location Button */}
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => {
+        if (!navigator.geolocation) {
+          toast.error("Geolocation is not supported by your browser");
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const { latitude, longitude } = pos.coords;
+            setForm({ ...form, lat: latitude, lng: longitude });
+            toast.success("Location updated successfully 📍");
+          },
+          (err) => {
+            toast.error("Failed to fetch location. Please allow location access.");
+            console.error("Geolocation error:", err);
+          }
+        );
+      }}
+      className="mt-2 flex items-center space-x-2"
+    >
+      <MapPin className="h-4 w-4" />
+      <span>Use Current Location</span>
+    </Button>
+
+    <p className="text-xs text-gray-500 flex items-center space-x-1">
+      <MapPin className="h-3 w-3" />
+      <span>Used for mapping and finding nearby donors/recipients</span>
+    </p>
+  </div>
+</div>
 
         {/* Donor Availability Section */}
         {form.role === "donor" && (

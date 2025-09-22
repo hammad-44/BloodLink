@@ -22,7 +22,7 @@ export default function Map3D({ donors }: { donors: UserProfile[] }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
+    const key = "AIzaSyASdNOTGn3Z9JJkd_tIfJtDS4N1BEBs3Co";
     if (!ref.current || !key) {
       setLoading(false);
       return;
@@ -34,7 +34,7 @@ export default function Map3D({ donors }: { donors: UserProfile[] }) {
         setError(null);
 
         await loadScript(
-          `https://maps.googleapis.com/maps/api/js?key=${key}&v=beta&libraries=marker`
+          `https://maps.googleapis.com/maps/api/js?key=AIzaSyASdNOTGn3Z9JJkd_tIfJtDS4N1BEBs3Co&v=beta&libraries=marker`
         );
 
         // @ts-ignore
@@ -167,33 +167,6 @@ export default function Map3D({ donors }: { donors: UserProfile[] }) {
     };
   }, [donors]);
 
-  const keyMissing = !import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-
-  if (keyMissing) {
-    return (
-      <div className="w-full h-[420px] rounded-2xl overflow-hidden border-2 border-dashed border-gray-300 bg-gradient-to-br from-blue-50 to-indigo-100">
-        <div className="flex h-full w-full items-center justify-center">
-          <div className="text-center p-8 space-y-4">
-            <div className="w-16 h-16 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full flex items-center justify-center mx-auto">
-              <MapPin className="h-8 w-8 text-white" />
-            </div>
-            <div className="space-y-2">
-              <div className="text-lg font-semibold text-gray-800">3D Map Unavailable</div>
-              <div className="text-sm text-gray-600 max-w-md leading-relaxed">
-                Add <code className="bg-gray-200 px-2 py-1 rounded text-xs font-mono">VITE_GOOGLE_MAPS_API_KEY</code> to your environment variables to enable the interactive 3D map feature.
-              </div>
-            </div>
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 max-w-sm">
-              <div className="flex items-center space-x-2 text-yellow-800 text-sm">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>Requires Google Maps API integration</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="w-full h-[420px] rounded-2xl overflow-hidden border shadow-lg relative">
