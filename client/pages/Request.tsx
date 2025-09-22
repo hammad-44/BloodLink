@@ -16,6 +16,7 @@ import { collection, addDoc, serverTimestamp, query, where, orderBy, limit, onSn
 import { ref, push, set } from "firebase/database";
 import { db, rtdb } from "@/lib/firebase";
 import { toast } from "sonner";
+import { useNavigate } from "react-router-dom";
 
 const bloodGroups: BloodGroup[] = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
@@ -65,6 +66,7 @@ export default function RequestPage() {
   const [requestsLoading, setRequestsLoading] = useState(true);
   const { user, profile } = useAuth();
   const [matches, setMatches] = useState<UserProfile[]>([]);
+  const navigate = useNavigate();
 
   // Form state for blood request
   const [requestForm, setRequestForm] = useState({
@@ -545,10 +547,10 @@ export default function RequestPage() {
               Feel free to contact them directly if you can help.
             </p>
             <div className="flex justify-center space-x-4">
-              <Button className="bg-blue-500 hover:bg-blue-600 text-white">
-                Update Donation Availability
+              <Button className="bg-blue-500 hover:bg-blue-600 text-white" onClick={()=>navigate("/dashboard")}>
+                Go to Donor Dashboard
               </Button>
-              <Button variant="outline" className="border-blue-300 text-blue-600">
+              <Button variant="outline" className="border-blue-300 text-blue-600" onClick={()=>navigate("/history")}>
                 View Donation History
               </Button>
             </div>

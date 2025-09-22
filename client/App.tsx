@@ -27,7 +27,7 @@ import FAQPage from "./pages/FAQ";
 import GlobalChatbot from "@/components/GlobalChatbot";
 import AdminUsersPage from "./pages/admin/AdminUsers";
 import AdminReportsPage from "./pages/admin/AdminReports";
-
+import ScrollToTop from "./components/ScrollToTop";
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -38,6 +38,7 @@ const App = () => (
       <BrowserRouter>
         <AuthProvider>
           <Navbar />
+          <ScrollToTop />
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<AuthPage />} />

@@ -13,13 +13,12 @@ import { pkCities } from "@/lib/pk-cities";
 import { mockUsers } from "@/lib/mock";
 import { Search, List, Map, Filter, Users, Heart } from "lucide-react";
 
-const bloodGroups: BloodGroup[] = ["A+","A-","B+","B-","AB+","AB-","O+","O-"];
+const bloodGroups: BloodGroup[] = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 type Props = { onOpenChat?: (donor: UserProfile) => void; initialBlood?: BloodGroup; initialCity?: string; autoSearch?: boolean };
 
 export default function SearchDonors({ onOpenChat, initialBlood, initialCity, autoSearch }: Props) {
   const [blood, setBlood] = useState<BloodGroup | undefined>(initialBlood);
-  const [city, setCity] = useState(initialCity || "");
   const [results, setResults] = useState<UserProfile[]>([]);
   const [view, setView] = useState<"list" | "map">("list");
   const [loading, setLoading] = useState(false);
@@ -47,6 +46,18 @@ export default function SearchDonors({ onOpenChat, initialBlood, initialCity, au
       setLoading(false);
     }
   };
+  const [cityQuery, setCityQuery] = useState("");
+  const [city, setCity] = useState(initialCity || "");
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
+  const filteredCities = useMemo(() => {
+    if (!cityQuery.trim()) return [];
+    const queryParts = cityQuery.toLowerCase().split(/\s+/).filter(Boolean);
+
+    return pkCities.filter((c) =>
+      queryParts.every((part) => c.toLowerCase().includes(part))
+    );
+  }, [cityQuery]);
 
   useEffect(() => {
     if (autoSearch && (initialBlood || initialCity)) {
@@ -101,27 +112,54 @@ export default function SearchDonors({ onOpenChat, initialBlood, initialCity, au
               </SelectContent>
             </Select>
           </div>
-          
-          <div className="md:col-span-2 space-y-2">
+          <div className="md:col-span-2 space-y-2 relative">
             <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
               <Map className="h-4 w-4 text-blue-500" />
               <span>City</span>
             </Label>
-            <Select value={city} onValueChange={(v) => setCity(v)}>
-              <SelectTrigger className="border-2 border-white/80 focus:border-rose-300 bg-white/90 backdrop-blur-sm rounded-lg">
-                <SelectValue placeholder="Select your city" />
-              </SelectTrigger>
-              <SelectContent className="max-h-72">
-                {pkCities.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
+            <Input
+              type="text"
+              placeholder="Start typing city..."
+              value={cityQuery || city}
+              onChange={(e) => {
+                setCityQuery(e.target.value);
+                setCity(""); // reset selected city
+                setShowSuggestions(true);
+              }}
+              onFocus={() => setShowSuggestions(true)}
+              className="border-2 border-white/80 focus:border-rose-300 bg-white/90 backdrop-blur-sm rounded-lg"
+            />
+
+            {/* Suggestions dropdown */}
+            {showSuggestions && filteredCities.length > 0 && (
+              <ul className="absolute z-10 bg-white border rounded-lg mt-1 max-h-60 overflow-y-auto shadow-lg w-full">
+                {filteredCities.map((c) => (
+                  <li
+                    key={c}
+                    onClick={() => {
+                      setCity(c);
+                      setCityQuery(c);
+                      setShowSuggestions(false);
+                    }}
+                    className="px-3 py-2 cursor-pointer hover:bg-rose-50"
+                  >
+                    {c}
+                  </li>
                 ))}
-              </SelectContent>
-            </Select>
+              </ul>
+            )}
+
+            {/* No results */}
+            {showSuggestions && cityQuery && filteredCities.length === 0 && (
+              <div className="absolute z-10 bg-white border rounded-lg mt-1 p-3 shadow-lg w-full text-gray-500 text-sm">
+                No cities found
+              </div>
+            )}
           </div>
-          
+
           <div className="flex items-end">
-            <Button 
-              className="w-full bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105" 
+            <Button
+              className="w-full bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105"
               onClick={search}
               disabled={loading}
             >
@@ -159,26 +197,24 @@ export default function SearchDonors({ onOpenChat, initialBlood, initialCity, au
             </div>
           )}
         </div>
-        
+
         {results.length > 0 && (
           <div className="flex items-center bg-gray-100 rounded-lg p-1">
-            <button 
-              className={`px-4 py-2 rounded-md transition-all duration-200 flex items-center space-x-2 ${
-                view === "list" 
-                  ? "bg-white text-rose-600 shadow-sm font-semibold" 
-                  : "text-gray-600 hover:text-gray-800"
-              }`} 
+            <button
+              className={`px-4 py-2 rounded-md transition-all duration-200 flex items-center space-x-2 ${view === "list"
+                ? "bg-white text-rose-600 shadow-sm font-semibold"
+                : "text-gray-600 hover:text-gray-800"
+                }`}
               onClick={() => setView("list")}
             >
               <List className="h-4 w-4" />
               <span>List View</span>
             </button>
-            <button 
-              className={`px-4 py-2 rounded-md transition-all duration-200 flex items-center space-x-2 ${
-                view === "map" 
-                  ? "bg-white text-rose-600 shadow-sm font-semibold" 
-                  : "text-gray-600 hover:text-gray-800"
-              }`} 
+            <button
+              className={`px-4 py-2 rounded-md transition-all duration-200 flex items-center space-x-2 ${view === "map"
+                ? "bg-white text-rose-600 shadow-sm font-semibold"
+                : "text-gray-600 hover:text-gray-800"
+                }`}
               onClick={() => setView("map")}
             >
               <Map className="h-4 w-4" />
@@ -205,10 +241,10 @@ export default function SearchDonors({ onOpenChat, initialBlood, initialCity, au
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {results.map((d) => (
             <div key={d.uid} className="transform transition-all duration-300 hover:scale-[1.02]">
-              <DonorCard 
-                donor={d} 
-                onChat={() => onOpenChat?.(d)} 
-                onViewMap={() => setView("map")} 
+              <DonorCard
+                donor={d}
+                onChat={() => onOpenChat?.(d)}
+                onViewMap={() => setView("map")}
               />
             </div>
           ))}
@@ -236,16 +272,16 @@ export default function SearchDonors({ onOpenChat, initialBlood, initialCity, au
             <span className="font-semibold text-gray-800">Quick Filters</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               size="sm"
               className="border-blue-200 hover:bg-blue-100 text-blue-700"
               onClick={() => setResults(availableDonors)}
             >
               Available Only ({availableDonors.length})
             </Button>
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               size="sm"
               className="border-blue-200 hover:bg-blue-100 text-blue-700"
               onClick={() => search()}

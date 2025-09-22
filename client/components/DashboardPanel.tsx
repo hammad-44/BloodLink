@@ -99,7 +99,6 @@ export default function DashboardPanel() {
                 <SelectContent>
                   <SelectItem value="donor">🩸 Blood Donor</SelectItem>
                   <SelectItem value="recipient">🏥 Blood Recipient</SelectItem>
-                  <SelectItem value="admin">👑 Administrator</SelectItem>
                 </SelectContent>
               </Select>
             </div>

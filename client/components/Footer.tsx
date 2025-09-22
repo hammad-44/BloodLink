@@ -110,12 +110,7 @@ export default function Footer() {
                   <span>FAQ</span>
                 </Link>
               </li>
-              <li>
-                <Link className="text-gray-300 hover:text-white transition-colors flex items-center space-x-2 group" to="/careers">
-                  <span className="group-hover:translate-x-1 transition-transform">→</span>
-                  <span>Careers</span>
-                </Link>
-              </li>
+           
             </ul>
           </div>
 

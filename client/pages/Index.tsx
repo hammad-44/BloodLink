@@ -92,17 +92,14 @@ export default function Index() {
         results.push({ ...testimonial, user: userInfo });
       }
 
-      // ✅ Sort by createdAt (latest first) & limit to 4
-      results = results
-        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
-        .slice(0, 4);
+      // Sort by createdAt (latest first) - removed slice limit
+      results = results.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
 
       setTestimonials(results);
     } catch (err) {
       console.error("Error fetching testimonials:", err);
     }
   };
-
 
   // Fetch testimonials from Firestore
   useEffect(() => {
@@ -242,7 +239,7 @@ export default function Index() {
                 variant="outline"
                 size="lg"
                 className="border-2 border-rose-200 hover:border-rose-300 bg-white/80 backdrop-blur-sm transition-all duration-300 transform hover:scale-105"
-                onClick={() => toast("This is a test notification")}
+                onClick={() => navigate('/about')}
               >
                 💬 Learn More
               </Button>
@@ -473,40 +470,44 @@ export default function Index() {
           )}
 
           {/* Testimonials list */}
-          <div className="grid md:grid-cols-2 gap-8 px-8">
+          {/* Testimonials list - Horizontal scroll */}
+          <div className="relative px-8">
             {testimonials.length > 0 ? (
-              testimonials.map((t) => (
-                <div
-                  key={t.id}
-                  className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform"
-                >
-                  <div className="flex items-center space-x-4 mb-4">
-                    <div className="w-12 h-12 bg-rose-500 rounded-full flex items-center justify-center">
-                      <span className="text-white font-bold">
-                        {t.user?.name?.charAt(0) || "U"}
-                      </span>
+              <div className="overflow-x-auto scrollbar-hide">
+                <div className="flex space-x-6 pb-4" style={{ width: `${Math.max(testimonials.length * 320, 100)}px` }}>
+                  {testimonials.map((t) => (
+                    <div
+                      key={t.id}
+                      className="flex-shrink-0 w-80 bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform"
+                    >
+                      <div className="flex items-center space-x-4 mb-4">
+                        <div className="w-12 h-12 bg-rose-500 rounded-full flex items-center justify-center">
+                          <span className="text-white font-bold">
+                            {t.user?.name?.charAt(0) || "U"}
+                          </span>
+                        </div>
+                        <div>
+                          <div className="font-semibold">{t.user?.name || "Unknown User"}</div>
+                          <div className="text-sm text-gray-500 capitalize">{t.user?.role || "user"}</div>
+                        </div>
+                      </div>
+                      <p className="text-gray-700 italic line-clamp-4">"{t.message}"</p>
+                      <div className="mt-4 flex">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <span
+                            key={star}
+                            className={`text-2xl ${star <= (t.rating || 0) ? "text-yellow-400" : "text-gray-300"}`}
+                          >
+                            ★
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div>
-                      <div className="font-semibold">{t.user?.name || "Unknown User"}</div>
-                      <div className="text-sm text-gray-500 capitalize">{t.user?.role || "user"}</div>
-                    </div>
-                  </div>
-                  <p className="text-gray-700 italic">"{t.message}"</p>
-                  <div className="mt-4 flex">
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <span
-                        key={star}
-                        className={`text-2xl ${star <= (t.rating || 0) ? "text-yellow-400" : "text-gray-300"
-                          }`}
-                      >
-                        ★
-                      </span>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-              ))
+              </div>
             ) : (
-              <div className="col-span-full flex justify-center">
+              <div className="flex justify-center">
                 <p className="text-center text-gray-500">
                   No testimonials yet. Be the first to share your story!
                 </p>
@@ -517,58 +518,61 @@ export default function Index() {
         </section>
 
         {/* Featured Donors Section */}
-        <section className="space-y-6" aria-label="Featured donors">
-          <div className="text-center space-y-4">
-            <h3 className="text-2xl md:text-3xl font-bold">Meet Our Heroes</h3>
-            <p className="text-gray-600">These amazing donors are ready to help save lives in their communities.</p>
-          </div>
-
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="animate-pulse">
-                  <div className="bg-gray-200 rounded-2xl h-80"></div>
-                </div>
-              ))}
+        {!(user && profile?.role === "donor") && (
+          <section className="space-y-6" aria-label="Featured donors">
+            <div className="text-center space-y-4">
+              <h3 className="text-2xl md:text-3xl font-bold">Meet Our Heroes</h3>
+              <p className="text-gray-600">These amazing donors are ready to help save lives in their communities.</p>
             </div>
-          ) : featuredDonors.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {featuredDonors.map((d) => (
-                <div key={d.uid} className="transform hover:scale-105 transition-transform duration-300">
-                  <DonorCard
-                    donor={d}
-                    onChat={() => {
-                      if (profile?.role !== "recipient") {
-                        return alert("Only recipients can start chats with donors.");
-                      }
-                      setChatWith(d);
-                    }}
-                    onViewMap={() => {
-                      // Scroll to map section
-                      document.querySelector('section')?.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-12">
-              <p className="text-gray-500">No featured donors available at the moment.</p>
-            </div>
-          )}
 
-          {/* View All Donors Button */}
-          <div className="text-center pt-8">
-            <Button
-              size="lg"
-              onClick={() => navigate("/donors")}
-              className="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold px-8 py-3 rounded-lg transition-all duration-300 transform hover:scale-105"
-            >
-              View All Donors →
-            </Button>
-          </div>
-        </section>
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="animate-pulse">
+                    <div className="bg-gray-200 rounded-2xl h-80"></div>
+                  </div>
+                ))}
+              </div>
+            ) : featuredDonors.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {featuredDonors.map((d) => (
+                  <div key={d.uid} className="transform hover:scale-105 transition-transform duration-300">
+                    <DonorCard
+                      donor={d}
+                      onChat={() => {
+                        if (profile?.role !== "recipient") {
+                          return alert("Only recipients can start chats with donors.");
+                        }
+                        setChatWith(d);
+                      }}
+                      onViewMap={() => {
+                        // Scroll to map section
+                        document.querySelector('section')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-12">
+                <p className="text-gray-500">No featured donors available at the moment.</p>
+              </div>
+            )}
 
+            {/* View All Donors Button */}
+            <div className="text-center pt-8">
+
+              <Button
+                size="lg"
+                onClick={() => navigate("/donors")}
+                className="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 text-white font-semibold px-8 py-3 rounded-lg transition-all duration-300 transform hover:scale-105"
+              >
+                View All Donors →
+              </Button>
+
+            </div>
+          </section>
+        )}
         {/* Enhanced How it works */}
         <section className="py-16 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-3xl" aria-label="How it works">
           <div className="text-center space-y-4 mb-12">
@@ -601,21 +605,35 @@ export default function Index() {
         </section>
 
         {/* Enhanced CTA */}
-        <section className="py-16 bg-gradient-to-r from-rose-500 to-red-600 rounded-3xl text-white text-center" aria-label="CTA">
+        <section
+          className="py-16 bg-gradient-to-r from-rose-500 to-red-600 rounded-3xl text-white text-center"
+          aria-label="CTA"
+        >
           <div className="space-y-6">
             <div className="text-5xl animate-bounce">❤️</div>
             <h3 className="text-3xl md:text-4xl font-bold">Ready to Save Lives?</h3>
             <p className="text-rose-100 max-w-2xl mx-auto text-lg">
-              Join thousands of heroes who are making a difference in their communities. Your donation could be someone's second chance at life.
+              Join thousands of heroes who are making a difference in their communities.
+              Your donation could be someone's second chance at life.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
-              <Button
-                size="lg"
-                className="bg-white text-rose-600 hover:bg-rose-50 font-bold transform hover:scale-105 transition-all duration-300"
-                onClick={() => (location.href = "/auth")}
-              >
-                🩸 Become a Donor
-              </Button>
+              {user ? (
+                <Button
+                  size="lg"
+                  className="bg-white text-rose-600 hover:bg-rose-50 font-bold transform hover:scale-105 transition-all duration-300"
+                  onClick={() => navigate("/dashboard")}
+                >
+                  🚀 Go to Dashboard
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  className="bg-white text-rose-600 hover:bg-rose-50 font-bold transform hover:scale-105 transition-all duration-300"
+                  onClick={() => navigate("/auth")}
+                >
+                  🩸 Become a Donor
+                </Button>
+              )}
             </div>
           </div>
         </section>
@@ -632,41 +650,7 @@ export default function Index() {
         />
       )}
 
-      <style jsx>{`
-        @keyframes float {
-          0%, 100% { transform: translateY(0px) rotate(6deg); }
-          50% { transform: translateY(-20px) rotate(6deg); }
-        }
-        
-        @keyframes fade-in {
-          from { opacity: 0; transform: translateY(30px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        
-        .animate-float {
-          animation: float 6s ease-in-out infinite;
-        }
-        
-        .animate-fade-in {
-          animation: fade-in 0.8s ease-out forwards;
-        }
-        
-        .delay-300 {
-          animation-delay: 0.3s;
-        }
-        
-        .delay-500 {
-          animation-delay: 0.5s;
-        }
-        
-        .delay-700 {
-          animation-delay: 0.7s;
-        }
-        
-        .delay-1000 {
-          animation-delay: 1s;
-        }
-      `}</style>
+      
     </div>
   );
 }
