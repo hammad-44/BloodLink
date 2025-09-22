@@ -99,7 +99,7 @@ export default function RequestPage() {
 
     const unsubscribe = onSnapshot(requestsQuery, (snapshot) => {
       const fetchedRequests: FirestoreBloodRequest[] = [];
-      
+
       snapshot.forEach((doc) => {
         const data = doc.data();
         fetchedRequests.push({
@@ -148,7 +148,7 @@ export default function RequestPage() {
 
   const formatDate = (timestamp: any) => {
     if (!timestamp) return "Not specified";
-    
+
     try {
       const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
       return date.toLocaleDateString();
@@ -159,13 +159,13 @@ export default function RequestPage() {
 
   const formatRequiredDate = (dateString: string) => {
     if (!dateString) return "Not specified";
-    
+
     try {
       const date = new Date(dateString);
       const today = new Date();
       const diffTime = date.getTime() - today.getTime();
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      
+
       if (diffDays < 0) {
         return `${Math.abs(diffDays)} days overdue`;
       } else if (diffDays === 0) {
@@ -220,14 +220,12 @@ export default function RequestPage() {
       return;
     }
 
-    // Validate lat/lng if provided
+    // Validate lat/lng if provided...
     let latValue: number | undefined;
     let lngValue: number | undefined;
-
     if (requestForm.lat && requestForm.lng) {
       latValue = Number(requestForm.lat);
       lngValue = Number(requestForm.lng);
-
       if (
         isNaN(latValue) ||
         isNaN(lngValue) ||
@@ -258,8 +256,8 @@ export default function RequestPage() {
         requesterName: profile?.name || user?.email || "Anonymous User",
         status: "active",
       };
-      
-      // Save in Firestore first
+
+      // ✅ Always save in Firestore
       let firestoreId: string | null = null;
       if (db) {
         const docRef = await addDoc(collection(db, "bloodRequests"), {
@@ -270,8 +268,8 @@ export default function RequestPage() {
         firestoreId = docRef.id;
       }
 
-      // Save in Realtime Database for notifications
-      if (rtdb) {
+      // ✅ Only save in RTDB if urgencyLevel = "critical"
+      if (rtdb && requestData.urgencyLevel === "critical") {
         const requestRef = push(ref(rtdb, "bloodRequests"));
         await set(requestRef, {
           ...requestData,
@@ -282,7 +280,7 @@ export default function RequestPage() {
         });
       }
 
-      toast.success("Blood request saved successfully! Donors in your area will be notified.");
+      toast.success("Blood request saved successfully!");
 
       // Reset form
       setRequestForm({
@@ -317,7 +315,7 @@ export default function RequestPage() {
           Request <span className="bg-gradient-to-r from-red-600 to-rose-600 bg-clip-text text-transparent">Blood Donation</span>
         </h1>
         <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-          {canSeeRequestForm 
+          {canSeeRequestForm
             ? "Submit your blood requirement details and we'll instantly connect you with compatible donors in your area."
             : "Browse recent blood requests from recipients in your area and help save lives."
           }
@@ -607,13 +605,13 @@ export default function RequestPage() {
             {canSeeRequestForm ? "Recent Community Requests" : "Blood Requests in Your Area"}
           </h2>
           <p className="text-gray-600">
-            {canSeeRequestForm 
+            {canSeeRequestForm
               ? "Help others in your community by checking these urgent requests"
               : "These recipients are urgently seeking blood donors like you"
             }
           </p>
         </div>
-        
+
         {requestsLoading ? (
           <div className="grid md:grid-cols-3 gap-6">
             {[1, 2, 3].map((i) => (
@@ -647,12 +645,12 @@ export default function RequestPage() {
                     <Hospital className="h-4 w-4 text-blue-500" />
                     <span className="text-gray-700 font-medium">{r.hospitalName}</span>
                   </div>
-                  
+
                   <div className="flex items-center space-x-2">
                     <MapPin className="h-4 w-4 text-green-500" />
                     <span className="text-gray-700">{r.city}</span>
                   </div>
-                  
+
                   <div className="flex items-center space-x-2">
                     <Clock className="h-4 w-4 text-orange-500" />
                     <span className="text-gray-600">

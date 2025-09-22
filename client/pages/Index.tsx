@@ -53,23 +53,23 @@ export default function Index() {
       orderByChild("status"),
       equalTo("active")
     );
-onValue(activeRequestsQuery, (snapshot) => {
-  const activeRequests = [];
-  snapshot.forEach((childSnapshot) => {
-    activeRequests.push({
-      id: childSnapshot.key, // Get the unique key for the request
-      ...childSnapshot.val(), // Get the data for the request
+    onValue(activeRequestsQuery, (snapshot) => {
+      const activeRequests = [];
+      snapshot.forEach((childSnapshot) => {
+        activeRequests.push({
+          id: childSnapshot.key, // Get the unique key for the request
+          ...childSnapshot.val(), // Get the data for the request
+        });
+      });
+
+      // Step 3: Use JavaScript's `.filter()` method to get only the critical requests.
+      const criticalActiveRequests = activeRequests.filter(
+        (request) => request.urgencyLevel === "critical"
+      );
+
+      console.log("Found the following critical and active requests:", criticalActiveRequests);
+      setUrgentRequests(criticalActiveRequests)
     });
-  });
-
-  // Step 3: Use JavaScript's `.filter()` method to get only the critical requests.
-  const criticalActiveRequests = activeRequests.filter(
-    (request) => request.urgencyLevel === "critical"
-  );
-
-  console.log("Found the following critical and active requests:", criticalActiveRequests);
-setUrgentRequests(criticalActiveRequests)
-});
   }, []);
 
 
@@ -476,7 +476,10 @@ setUrgentRequests(criticalActiveRequests)
           <div className="grid md:grid-cols-2 gap-8 px-8">
             {testimonials.length > 0 ? (
               testimonials.map((t) => (
-                <div key={t.id} className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
+                <div
+                  key={t.id}
+                  className="bg-white p-8 rounded-2xl shadow-lg transform hover:scale-105 transition-transform"
+                >
                   <div className="flex items-center space-x-4 mb-4">
                     <div className="w-12 h-12 bg-rose-500 rounded-full flex items-center justify-center">
                       <span className="text-white font-bold">
@@ -493,7 +496,8 @@ setUrgentRequests(criticalActiveRequests)
                     {[1, 2, 3, 4, 5].map((star) => (
                       <span
                         key={star}
-                        className={`text-2xl ${star <= (t.rating || 0) ? "text-yellow-400" : "text-gray-300"}`}
+                        className={`text-2xl ${star <= (t.rating || 0) ? "text-yellow-400" : "text-gray-300"
+                          }`}
                       >
                         ★
                       </span>
@@ -502,9 +506,14 @@ setUrgentRequests(criticalActiveRequests)
                 </div>
               ))
             ) : (
-              <div className="flex text-center text-gray-500">No testimonials yet. Be the first to share your story!</div>
+              <div className="col-span-full flex justify-center">
+                <p className="text-center text-gray-500">
+                  No testimonials yet. Be the first to share your story!
+                </p>
+              </div>
             )}
           </div>
+
         </section>
 
         {/* Featured Donors Section */}

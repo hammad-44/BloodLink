@@ -10,9 +10,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/context/AuthContext";
 import { Heart, FileText, Calendar, MapPin, User, Clock, CheckCircle, AlertCircle, XCircle, Plus, Hospital } from "lucide-react";
 import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp, updateDoc, doc, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, rtdb } from "@/lib/firebase";
 import { toast } from "sonner";
 import { deleteDoc } from "firebase/firestore";
+import { onValue, ref, remove } from "firebase/database";
 
 interface HistoryStats {
   totalDonations: number;
@@ -340,10 +341,28 @@ export default function HistoryPage() {
     if (!user) return;
 
     try {
+      // ✅ Update in Firestore
       await updateDoc(doc(db, "bloodRequests", requestId), {
         status: 'completed',
         updatedAt: serverTimestamp()
       });
+
+      // ✅ Update in Realtime Database
+      if (rtdb) {
+        const rtdbRequestsRef = ref(rtdb, "bloodRequests");
+        const snapshot = await new Promise<any>((resolve) => {
+          onValue(rtdbRequestsRef, resolve, { onlyOnce: true });
+        });
+
+        const rtdbRequests = snapshot.val() || {};
+
+        Object.keys(rtdbRequests).forEach(async (rtdbKey) => {
+          const rtdbRequest = rtdbRequests[rtdbKey];
+          if (rtdbRequest.firestoreId === requestId || rtdbRequest.id === requestId) {
+            await remove(ref(rtdb, `bloodRequests/${rtdbKey}`)); // ✅ delete instead of update
+          }
+        });
+      }
 
       toast.success("Request marked as completed. Thank you for confirming!");
     } catch (error) {
