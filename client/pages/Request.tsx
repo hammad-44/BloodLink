@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -68,6 +68,13 @@ export default function RequestPage() {
   const [matches, setMatches] = useState<UserProfile[]>([]);
   const navigate = useNavigate();
 
+  // City search states (same as auth page)
+  const [cityQuery, setCityQuery] = useState("");
+  const [showCitySuggestions, setShowCitySuggestions] = useState(false);
+
+  // Location states
+  const [locationLoading, setLocationLoading] = useState(false);
+
   // Form state for blood request
   const [requestForm, setRequestForm] = useState({
     patientName: '',
@@ -77,11 +84,24 @@ export default function RequestPage() {
     urgencyLevel: 'normal' as 'normal' | 'urgent' | 'critical',
     additionalNotes: '',
     lat: '',
-    lng: ''
+    lng: '',
+    // Guest user fields
+    guestName: '',
+    guestEmail: ''
   });
 
-  // Determine if user can see the request form
-  const canSeeRequestForm = !user || (profile?.role !== "donor");
+  // Determine if user can see the request form (now always true for guest access)
+  const canSeeRequestForm = true; // Changed to always show request form
+
+  // City filtering logic
+  const filteredCities = useMemo(() => {
+    if (!cityQuery.trim()) return [];
+    const queryParts = cityQuery.toLowerCase().split(/\s+/).filter(Boolean);
+
+    return pkCities.filter((c) =>
+      queryParts.every((part) => c.toLowerCase().includes(part))
+    );
+  }, [cityQuery]);
 
   // Fetch community requests from Firestore
   useEffect(() => {
@@ -182,26 +202,52 @@ export default function RequestPage() {
     }
   };
 
+  // Enhanced geolocation function with better error handling and timeout
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) {
       toast.error("Geolocation is not supported by your browser");
       return;
     }
 
+    setLocationLoading(true);
+
+    const options = {
+      enableHighAccuracy: true,
+      timeout: 15000, // 15 seconds timeout
+      maximumAge: 300000 // 5 minutes cache
+    };
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
+      (position) => {
+        const { latitude, longitude } = position.coords;
         setRequestForm((prev) => ({
           ...prev,
-          lat: latitude.toString(),
-          lng: longitude.toString(),
+          lat: latitude.toFixed(6),
+          lng: longitude.toFixed(6),
         }));
         toast.success("Location detected successfully!");
+        setLocationLoading(false);
       },
-      (err) => {
-        console.error("Geolocation error:", err);
-        toast.error("Unable to fetch location. Please allow location access.");
-      }
+      (error) => {
+        setLocationLoading(false);
+        console.error("Geolocation error:", error);
+        
+        switch (error.code) {
+          case error.PERMISSION_DENIED:
+            toast.error("Location access denied. Please enable location permissions in your browser settings and try again.");
+            break;
+          case error.POSITION_UNAVAILABLE:
+            toast.error("Location information is unavailable. Please check your GPS/internet connection.");
+            break;
+          case error.TIMEOUT:
+            toast.error("Location request timed out. Please try again.");
+            break;
+          default:
+            toast.error("Unable to retrieve your location. Please enter coordinates manually if needed.");
+            break;
+        }
+      },
+      options
     );
   };
 
@@ -222,7 +268,18 @@ export default function RequestPage() {
       return;
     }
 
-    // Validate lat/lng if provided...
+    // For guest users, require at least name and one contact method
+    if (!user && !requestForm.guestName) {
+      toast.error("Please provide your name as the requester");
+      return;
+    }
+
+    if (!user && !requestForm.phone && !requestForm.guestEmail) {
+      toast.error("Please provide either phone number or email for contact");
+      return;
+    }
+
+    // Validate coordinates if provided (now optional)
     let latValue: number | undefined;
     let lngValue: number | undefined;
     if (requestForm.lat && requestForm.lng) {
@@ -236,13 +293,19 @@ export default function RequestPage() {
         lngValue < -180 ||
         lngValue > 180
       ) {
-        toast.error("Invalid coordinates. Please check latitude and longitude values.");
+        toast.error("Invalid coordinates. Please check latitude and longitude values or leave them empty.");
         return;
       }
     }
 
     setSaveLoading(true);
     try {
+      // Determine requester info based on whether user is logged in or guest
+      const requesterId = user?.uid || `guest_${Date.now()}`;
+      const requesterName = user 
+        ? (profile?.name || user?.email || "Anonymous User")
+        : requestForm.guestName;
+
       const requestData: BloodRequest = {
         patientName: requestForm.patientName,
         bloodGroup: blood,
@@ -254,35 +317,94 @@ export default function RequestPage() {
         additionalNotes: requestForm.additionalNotes,
         lat: latValue,
         lng: lngValue,
-        requesterId: user?.uid || "anonymous",
-        requesterName: profile?.name || user?.email || "Anonymous User",
+        requesterId,
+        requesterName,
         status: "active",
       };
 
-      // ✅ Always save in Firestore
+      // Always save in Firestore
       let firestoreId: string | null = null;
       if (db) {
-        const docRef = await addDoc(collection(db, "bloodRequests"), {
-          ...requestData,
+        // Create clean data object without undefined values
+        const firestoreData: any = {
+          patientName: requestData.patientName,
+          bloodGroup: requestData.bloodGroup,
+          city: requestData.city,
+          phone: requestData.phone,
+          hospitalName: requestData.hospitalName,
+          requiredDate: requestData.requiredDate,
+          urgencyLevel: requestData.urgencyLevel,
+          additionalNotes: requestData.additionalNotes,
+          requesterId: requestData.requesterId,
+          requesterName: requestData.requesterName,
+          status: requestData.status,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+
+        // Only add lat/lng if they have valid values
+        if (latValue !== undefined) {
+          firestoreData.lat = latValue;
+        }
+        if (lngValue !== undefined) {
+          firestoreData.lng = lngValue;
+        }
+
+        // Add guest fields if not logged in
+        if (!user) {
+          firestoreData.isGuestRequest = true;
+          if (requestForm.guestEmail) {
+            firestoreData.guestEmail = requestForm.guestEmail;
+          }
+        }
+
+        const docRef = await addDoc(collection(db, "bloodRequests"), firestoreData);
         firestoreId = docRef.id;
       }
 
-      // ✅ Only save in RTDB if urgencyLevel = "critical"
+      // Only save in RTDB if urgencyLevel = "critical"
       if (rtdb && requestData.urgencyLevel === "critical") {
-        const requestRef = push(ref(rtdb, "bloodRequests"));
-        await set(requestRef, {
-          ...requestData,
-          id: requestRef.key,
+        // Create clean data object without undefined values for RTDB
+        const rtdbData: any = {
+          patientName: requestData.patientName,
+          bloodGroup: requestData.bloodGroup,
+          city: requestData.city,
+          phone: requestData.phone,
+          hospitalName: requestData.hospitalName,
+          requiredDate: requestData.requiredDate,
+          urgencyLevel: requestData.urgencyLevel,
+          additionalNotes: requestData.additionalNotes,
+          requesterId: requestData.requesterId,
+          requesterName: requestData.requesterName,
+          status: requestData.status,
+          id: null, // Will be set by push
           firestoreId,
           createdAt: Date.now(),
           updatedAt: Date.now(),
-        });
+        };
+
+        // Only add lat/lng if they have valid values
+        if (latValue !== undefined) {
+          rtdbData.lat = latValue;
+        }
+        if (lngValue !== undefined) {
+          rtdbData.lng = lngValue;
+        }
+
+        // Add guest fields if not logged in
+        if (!user) {
+          rtdbData.isGuestRequest = true;
+          if (requestForm.guestEmail) {
+            rtdbData.guestEmail = requestForm.guestEmail;
+          }
+        }
+
+        const requestRef = push(ref(rtdb, "bloodRequests"));
+        rtdbData.id = requestRef.key;
+        await set(requestRef, rtdbData);
       }
 
-      toast.success("Blood request saved successfully!");
+      toast.success("Blood request saved successfully! Donors in your area will be notified.");
 
       // Reset form
       setRequestForm({
@@ -294,9 +416,12 @@ export default function RequestPage() {
         additionalNotes: "",
         lat: "",
         lng: "",
+        guestName: "",
+        guestEmail: ""
       });
       setBlood(undefined);
       setCity("");
+      setCityQuery("");
     } catch (error) {
       console.error("Error saving request:", error);
       toast.error("Failed to save request. Please try again.");
@@ -317,249 +442,306 @@ export default function RequestPage() {
           Request <span className="bg-gradient-to-r from-red-600 to-rose-600 bg-clip-text text-transparent">Blood Donation</span>
         </h1>
         <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-          {canSeeRequestForm
-            ? "Submit your blood requirement details and we'll instantly connect you with compatible donors in your area."
-            : "Browse recent blood requests from recipients in your area and help save lives."
-          }
+          Submit your blood requirement details and we'll instantly connect you with compatible donors in your area.
+          {!user && (
+            <span className="block mt-2 text-lg font-medium text-blue-600">
+              No account needed - anyone can request blood donations
+            </span>
+          )}
         </p>
       </section>
 
-      {canSeeRequestForm ? (
-        <section className="bg-white rounded-3xl border shadow-xl p-8 md:p-12">
-          <div className="flex items-center space-x-3 mb-8">
-            <div className="w-12 h-12 bg-gradient-to-r from-red-500 to-rose-500 rounded-2xl flex items-center justify-center">
-              <FileText className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold text-gray-900">Blood Request Details</h2>
-              <p className="text-gray-600">Provide accurate information to help us find the best matches</p>
-            </div>
+      <section className="bg-white rounded-3xl border shadow-xl p-8 md:p-12">
+        <div className="flex items-center space-x-3 mb-8">
+          <div className="w-12 h-12 bg-gradient-to-r from-red-500 to-rose-500 rounded-2xl flex items-center justify-center">
+            <FileText className="h-6 w-6 text-white" />
           </div>
+          <div>
+            <h2 className="text-2xl font-bold text-gray-900">Blood Request Details</h2>
+            <p className="text-gray-600">Provide accurate information to help us find the best matches</p>
+          </div>
+        </div>
 
-          <div className="grid md:grid-cols-2 gap-8">
-            {/* Left Column - Basic Info */}
-            <div className="space-y-6">
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
-                  <User className="h-5 w-5 text-blue-500" />
-                  <span>Patient Information</span>
-                </h3>
-
-                <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-gray-700">Patient Name *</Label>
-                  <Input
-                    value={requestForm.patientName}
-                    onChange={(e) => setRequestForm({ ...requestForm, patientName: e.target.value })}
-                    placeholder="Full name of patient"
-                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold text-gray-700">Blood Group *</Label>
-                    <Select onValueChange={(v) => setBlood(v as BloodGroup)} value={blood as string}>
-                      <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
-                        <SelectValue placeholder="Select blood type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {bloodGroups.map((b) => (
-                          <SelectItem key={b} value={b} className="font-bold text-red-600">{b}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold text-gray-700">Urgency Level *</Label>
-                    <Select
-                      value={requestForm.urgencyLevel}
-                      onValueChange={(v) => setRequestForm({ ...requestForm, urgencyLevel: v as any })}
-                    >
-                      <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="normal">🟢 Normal</SelectItem>
-                        <SelectItem value="urgent">🟡 Urgent</SelectItem>
-                        <SelectItem value="critical">🔴 Critical</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
-                    <Phone className="h-4 w-4 text-green-500" />
-                    <span>Contact Number *</span>
-                  </Label>
-                  <Input
-                    value={requestForm.phone}
-                    onChange={(e) => setRequestForm({ ...requestForm, phone: e.target.value })}
-                    placeholder="+92 300 1234567"
-                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                  />
-                </div>
+        {/* Guest User Information - Only show if not logged in */}
+        {!user && (
+          <div className="mb-8 p-6 bg-blue-50 rounded-2xl border border-blue-200">
+            <h3 className="text-lg font-semibold text-blue-800 mb-4">Your Contact Information</h3>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-blue-700">Your Name *</Label>
+                <Input
+                  value={requestForm.guestName}
+                  onChange={(e) => setRequestForm({ ...requestForm, guestName: e.target.value })}
+                  placeholder="Enter your full name"
+                  className="border-2 border-blue-200 focus:border-blue-400 rounded-lg"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-blue-700">Your Email (Optional)</Label>
+                <Input
+                  type="email"
+                  value={requestForm.guestEmail}
+                  onChange={(e) => setRequestForm({ ...requestForm, guestEmail: e.target.value })}
+                  placeholder="your.email@example.com"
+                  className="border-2 border-blue-200 focus:border-blue-400 rounded-lg"
+                />
               </div>
             </div>
+            <p className="text-sm text-blue-600 mt-2">
+              We need your contact information so donors can reach you. Your privacy is protected.
+            </p>
+          </div>
+        )}
 
-            {/* Right Column - Location & Hospital */}
-            <div className="space-y-6">
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
-                  <MapPin className="h-5 w-5 text-green-500" />
-                  <span>Location & Hospital</span>
-                </h3>
+        <div className="grid md:grid-cols-2 gap-8">
+          {/* Left Column - Basic Info */}
+          <div className="space-y-6">
+            <div className="space-y-4">
+              <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
+                <User className="h-5 w-5 text-blue-500" />
+                <span>Patient Information</span>
+              </h3>
 
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">Patient Name *</Label>
+                <Input
+                  value={requestForm.patientName}
+                  onChange={(e) => setRequestForm({ ...requestForm, patientName: e.target.value })}
+                  placeholder="Full name of patient"
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-gray-700">City *</Label>
-                  <Select value={city} onValueChange={(v) => setCity(v)}>
+                  <Label className="text-sm font-semibold text-gray-700">Blood Group *</Label>
+                  <Select onValueChange={(v) => setBlood(v as BloodGroup)} value={blood as string}>
                     <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
-                      <SelectValue placeholder="Select your city" />
+                      <SelectValue placeholder="Select blood type" />
                     </SelectTrigger>
-                    <SelectContent className="max-h-60">
-                      {pkCities.map((c) => (
-                        <SelectItem key={c} value={c}>{c}</SelectItem>
+                    <SelectContent>
+                      {bloodGroups.map((b) => (
+                        <SelectItem key={b} value={b} className="font-bold text-red-600">{b}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-gray-700">Hospital/Center Name</Label>
-                  <Input
-                    value={requestForm.hospitalName}
-                    onChange={(e) => setRequestForm({ ...requestForm, hospitalName: e.target.value })}
-                    placeholder="e.g. Shaukat Khanum Hospital"
-                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
-                    <Calendar className="h-4 w-4 text-purple-500" />
-                    <span>Required Date</span>
-                  </Label>
-                  <Input
-                    type="date"
-                    value={requestForm.requiredDate}
-                    onChange={(e) => setRequestForm({ ...requestForm, requiredDate: e.target.value })}
-                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                    min={new Date().toISOString().split('T')[0]}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-gray-700">Coordinates (Optional)</Label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input
-                      type="number"
-                      placeholder="Latitude"
-                      value={requestForm.lat}
-                      onChange={(e) => setRequestForm({ ...requestForm, lat: e.target.value })}
-                      className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                    />
-                    <Input
-                      type="number"
-                      placeholder="Longitude"
-                      value={requestForm.lng}
-                      onChange={(e) => setRequestForm({ ...requestForm, lng: e.target.value })}
-                      className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    onClick={handleUseMyLocation}
-                    className="mt-2 w-full bg-red-500 hover:bg-red-800 text-white rounded-lg"
+                  <Label className="text-sm font-semibold text-gray-700">Urgency Level *</Label>
+                  <Select
+                    value={requestForm.urgencyLevel}
+                    onValueChange={(v) => setRequestForm({ ...requestForm, urgencyLevel: v as any })}
                   >
-                    Use My Current Location
-                  </Button>
-                  <p className="text-xs text-gray-500">Helps donors find exact location</p>
+                    <SelectTrigger className="border-2 border-gray-200 focus:border-red-300 rounded-lg">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="normal">Normal</SelectItem>
+                      <SelectItem value="urgent">Urgent</SelectItem>
+                      <SelectItem value="critical">Critical</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+                  <Phone className="h-4 w-4 text-green-500" />
+                  <span>Contact Number {!user && !requestForm.guestEmail ? "*" : "(Optional)"}</span>
+                </Label>
+                <Input
+                  value={requestForm.phone}
+                  onChange={(e) => setRequestForm({ ...requestForm, phone: e.target.value })}
+                  placeholder="+92 300 1234567"
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
               </div>
             </div>
           </div>
 
-          {/* Additional Notes */}
-          <div className="mt-8 space-y-4">
-            <h3 className="text-lg font-semibold text-gray-800">Additional Information</h3>
-            <div className="space-y-2">
-              <Label className="text-sm font-semibold text-gray-700">Special Notes or Medical Requirements</Label>
-              <Textarea
-                value={requestForm.additionalNotes}
-                onChange={(e) => setRequestForm({ ...requestForm, additionalNotes: e.target.value })}
-                placeholder="Any special requirements, medical conditions, or additional information..."
-                rows={4}
-                className="border-2 border-gray-200 focus:border-red-300 rounded-lg resize-none"
-              />
+          {/* Right Column - Location & Hospital */}
+          <div className="space-y-6">
+            <div className="space-y-4">
+              <h3 className="text-lg font-semibold text-gray-800 flex items-center space-x-2">
+                <MapPin className="h-5 w-5 text-green-500" />
+                <span>Location & Hospital</span>
+              </h3>
+
+              {/* City with search functionality */}
+              <div className="space-y-2 relative">
+                <Label className="text-sm font-semibold text-gray-700">City *</Label>
+                <Input
+                  type="text"
+                  placeholder="Start typing city..."
+                  value={cityQuery || city}
+                  onChange={(e) => {
+                    setCityQuery(e.target.value);
+                    setCity(""); // reset selected city
+                    setShowCitySuggestions(true);
+                  }}
+                  onFocus={() => setShowCitySuggestions(true)}
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
+
+                {/* City suggestions dropdown */}
+                {showCitySuggestions && filteredCities.length > 0 && (
+                  <ul className="absolute z-20 bg-white border rounded-lg mt-1 max-h-40 overflow-y-auto shadow-lg w-full">
+                    {filteredCities.slice(0, 8).map((c) => (
+                      <li
+                        key={c}
+                        onClick={() => {
+                          setCity(c);
+                          setCityQuery(c);
+                          setShowCitySuggestions(false);
+                        }}
+                        className="px-3 py-2 cursor-pointer hover:bg-red-50 text-sm"
+                      >
+                        {c}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {/* No results */}
+                {showCitySuggestions && cityQuery && filteredCities.length === 0 && (
+                  <div className="absolute z-20 bg-white border rounded-lg mt-1 p-3 shadow-lg w-full text-gray-500 text-sm">
+                    No cities found
+                  </div>
+                )}
+
+                {/* Click outside to close suggestions */}
+                {showCitySuggestions && (
+                  <div
+                    className="fixed inset-0 z-10"
+                    onClick={() => setShowCitySuggestions(false)}
+                  />
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">Hospital/Center Name</Label>
+                <Input
+                  value={requestForm.hospitalName}
+                  onChange={(e) => setRequestForm({ ...requestForm, hospitalName: e.target.value })}
+                  placeholder="e.g. Shaukat Khanum Hospital"
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="flex items-center space-x-2 text-sm font-semibold text-gray-700">
+                  <Calendar className="h-4 w-4 text-purple-500" />
+                  <span>Required Date</span>
+                </Label>
+                <Input
+                  type="date"
+                  value={requestForm.requiredDate}
+                  onChange={(e) => setRequestForm({ ...requestForm, requiredDate: e.target.value })}
+                  className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  min={new Date().toISOString().split('T')[0]}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold text-gray-700">Coordinates (Optional)</Label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    type="number"
+                    step="any"
+                    placeholder="Latitude"
+                    value={requestForm.lat}
+                    onChange={(e) => setRequestForm({ ...requestForm, lat: e.target.value })}
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                  <Input
+                    type="number"
+                    step="any"
+                    placeholder="Longitude"
+                    value={requestForm.lng}
+                    onChange={(e) => setRequestForm({ ...requestForm, lng: e.target.value })}
+                    className="border-2 border-gray-200 focus:border-red-300 rounded-lg"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  onClick={handleUseMyLocation}
+                  disabled={locationLoading}
+                  className="mt-2 w-full bg-green-500 hover:bg-green-600 text-white rounded-lg"
+                >
+                  {locationLoading ? (
+                    <div className="flex items-center justify-center space-x-2">
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      <span>Detecting Location...</span>
+                    </div>
+                  ) : (
+                    "Use My Current Location"
+                  )}
+                </Button>
+                <p className="text-xs text-gray-500">Helps donors find exact location (completely optional)</p>
+              </div>
             </div>
           </div>
+        </div>
 
-          {/* Action Buttons */}
-          <div className="mt-8 flex flex-col sm:flex-row gap-4">
-            <Button
-              onClick={saveRequest}
-              disabled={saveLoading || !blood || !city || !requestForm.patientName}
-              className="flex-1 bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50"
-            >
-              {saveLoading ? (
-                <div className="flex items-center justify-center space-x-2">
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  <span>Saving Request...</span>
-                </div>
-              ) : (
-                <div className="flex items-center justify-center space-x-2">
-                  <Heart className="h-5 w-5" />
-                  <span>Save & Notify Donors</span>
-                </div>
-              )}
-            </Button>
-
-            <Button
-              onClick={handleSearch}
-              disabled={loading || (!blood && !city)}
-              variant="outline"
-              className="flex-1 border-2 border-red-200 text-red-600 hover:bg-red-50 font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105"
-            >
-              {loading ? (
-                <div className="flex items-center justify-center space-x-2">
-                  <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
-                  <span>Searching...</span>
-                </div>
-              ) : (
-                <div className="flex items-center justify-center space-x-2">
-                  <Search className="h-5 w-5" />
-                  <span>Search Donors</span>
-                </div>
-              )}
-            </Button>
+        {/* Additional Notes */}
+        <div className="mt-8 space-y-4">
+          <h3 className="text-lg font-semibold text-gray-800">Additional Information</h3>
+          <div className="space-y-2">
+            <Label className="text-sm font-semibold text-gray-700">Special Notes or Medical Requirements</Label>
+            <Textarea
+              value={requestForm.additionalNotes}
+              onChange={(e) => setRequestForm({ ...requestForm, additionalNotes: e.target.value })}
+              placeholder="Any special requirements, medical conditions, or additional information..."
+              rows={4}
+              className="border-2 border-gray-200 focus:border-red-300 rounded-lg resize-none"
+            />
           </div>
-        </section>
-      ) : (
-        <section className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-3xl border border-blue-200 shadow-xl p-8 md:p-12 text-center">
-          <div className="max-w-2xl mx-auto">
-            <div className="w-20 h-20 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-3xl flex items-center justify-center mx-auto mb-6">
-              <Heart className="h-10 w-10 text-white" />
-            </div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-4">Thank You for Being a Donor!</h2>
-            <p className="text-lg text-gray-700 mb-6">
-              As a blood donor, you're already helping save lives. Below you can see recent blood requests from recipients in your area.
-              Feel free to contact them directly if you can help.
-            </p>
-            <div className="flex justify-center space-x-4">
-              <Button className="bg-blue-500 hover:bg-blue-600 text-white" onClick={()=>navigate("/dashboard")}>
-                Go to Donor Dashboard
-              </Button>
-              <Button variant="outline" className="border-blue-300 text-blue-600" onClick={()=>navigate("/history")}>
-                View Donation History
-              </Button>
-            </div>
-          </div>
-        </section>
-      )}
+        </div>
 
-      {/* Search Results - Only shown to non-donors */}
-      {canSeeRequestForm && submitted && (
+        {/* Action Buttons */}
+        <div className="mt-8 flex flex-col sm:flex-row gap-4">
+          <Button
+            onClick={saveRequest}
+            disabled={saveLoading || !blood || !city || !requestForm.patientName || (!user && !requestForm.guestName)}
+            className="flex-1 bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105 disabled:opacity-50"
+          >
+            {saveLoading ? (
+              <div className="flex items-center justify-center space-x-2">
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                <span>Saving Request...</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center space-x-2">
+                <Heart className="h-5 w-5" />
+                <span>Save & Notify Donors</span>
+              </div>
+            )}
+          </Button>
+
+          <Button
+            onClick={handleSearch}
+            disabled={loading || (!blood && !city)}
+            variant="outline"
+            className="flex-1 border-2 border-red-200 text-red-600 hover:bg-red-50 font-semibold py-3 rounded-lg transition-all duration-200 transform hover:scale-105"
+          >
+            {loading ? (
+              <div className="flex items-center justify-center space-x-2">
+                <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
+                <span>Searching...</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center space-x-2">
+                <Search className="h-5 w-5" />
+                <span>Search Donors</span>
+              </div>
+            )}
+          </Button>
+        </div>
+      </section>
+
+      {/* Search Results */}
+      {submitted && (
         <div className="space-y-8">
           <section className="space-y-6">
             <div className="text-center space-y-4">
@@ -603,14 +785,9 @@ export default function RequestPage() {
       {/* Recent Community Requests - Always visible to all users */}
       <section className="space-y-6">
         <div className="text-center space-y-4">
-          <h2 className="text-2xl font-bold text-gray-900">
-            {canSeeRequestForm ? "Recent Community Requests" : "Blood Requests in Your Area"}
-          </h2>
+          <h2 className="text-2xl font-bold text-gray-900">Recent Community Requests</h2>
           <p className="text-gray-600">
-            {canSeeRequestForm
-              ? "Help others in your community by checking these urgent requests"
-              : "These recipients are urgently seeking blood donors like you"
-            }
+            Help others in your community by checking these urgent requests
           </p>
         </div>
 
@@ -744,7 +921,7 @@ export default function RequestPage() {
         <ChatWindow
           meUid={user.uid}
           meName={profile?.name}
-          peerUid={chatWith.uid}
+          peerUid={chatWith.uid}  
           peerName={chatWith.name}
           open
           onClose={() => setChatWith(null)}
