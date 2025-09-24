@@ -921,7 +921,7 @@ export default function RequestPage() {
         <ChatWindow
           meUid={user.uid}
           meName={profile?.name}
-          peerUid={chatWith.uid}  
+          peerUid={chatWith.uid}   
           peerName={chatWith.name}
           open
           onClose={() => setChatWith(null)}
